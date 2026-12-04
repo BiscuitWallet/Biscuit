@@ -14,6 +14,9 @@
   <a href="https://biscuitwallet.com/donate/">Donate</a>
 </p>
 
+> [!WARNING]
+> **biscuitwallet.com is down for now.** Our host, 1984 Hosting, had a major outage and our server isn't back yet. Download Biscuit from the [releases page](https://github.com/BiscuitWallet/Biscuit/releases/latest). Sending and receiving work as usual; exchange swaps, prices and update checks are paused until the server is back.
+
 <p align="center">
   <a href="https://github.com/BiscuitWallet/Biscuit/releases/latest"><img src="https://img.shields.io/github/v/release/BiscuitWallet/Biscuit?label=release&color=8b5e34" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-8b5e34" alt="Windows, macOS and Linux">
