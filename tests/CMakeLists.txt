@@ -57,3 +57,6 @@ if(TARGET openpgp)
             BISCUIT_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
             BISCUIT_KEY_FILE="${CMAKE_SOURCE_DIR}/src/assets/gpg_keys/biscuit.asc")
 endif()
+
+biscuit_add_test(test_tron test_tron.cpp)
+target_link_libraries(test_tron PRIVATE biscuit_coins_core)

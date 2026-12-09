@@ -19,6 +19,7 @@ add_library(biscuit_coins_core STATIC
         EthApi.cpp
         Sol.cpp
         SolApi.cpp
+        Tron.cpp
         Keccak.c
 )
 target_include_directories(biscuit_coins_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

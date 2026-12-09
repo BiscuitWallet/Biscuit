@@ -127,13 +127,13 @@ QByteArray addressFromPrivateKey(const QByteArray &privateKey) {
     return addressFromPublicKey(pub);
 }
 
-std::optional<Account> Account::fromSeed(const QByteArray &seed) {
+std::optional<Account> Account::fromSeed(const QByteArray &seed, quint32 coinType) {
     ensureWallyInit();
     ext_key master;
     if (bip32_key_from_seed(bytes(seed), size_t(seed.size()), BIP32_VER_MAIN_PRIVATE, 0, &master) != WALLY_OK) {
         return std::nullopt;
     }
-    const uint32_t path[] = {hardened(44), hardened(60), hardened(0), 0};
+    const uint32_t path[] = {hardened(44), hardened(coinType), hardened(0), 0};
     auto key = std::make_unique<ext_key>();
     const int ret = bip32_key_from_parent_path(&master, path, 4, BIP32_FLAG_KEY_PRIVATE, key.get());
     wally_bzero(&master, sizeof(master));

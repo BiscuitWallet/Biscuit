@@ -44,10 +44,11 @@ QByteArray addressFromPublicKey(const QByteArray &publicKey);
 QByteArray addressFromPrivateKey(const QByteArray &privateKey);
 
 // Keys from the BIP39 seed at m/44'/60'/0'/0/index, as MetaMask and most
-// Ethereum wallets: the same seed gives the same addresses there.
+// Ethereum wallets: the same seed gives the same addresses there. Tron uses
+// the same keys at m/44'/195'/0'/0/index (`coinType` 195).
 class Account {
 public:
-    static std::optional<Account> fromSeed(const QByteArray &seed);
+    static std::optional<Account> fromSeed(const QByteArray &seed, quint32 coinType = 60);
 
     Account(Account &&) noexcept;
     Account &operator=(Account &&) noexcept;
@@ -59,7 +60,7 @@ public:
 
 private:
     explicit Account(std::unique_ptr<ext_key> key);
-    std::unique_ptr<ext_key> m_key;   // m/44'/60'/0'/0
+    std::unique_ptr<ext_key> m_key;   // m/44'/coinType'/0'/0
 };
 
 // ------------------------------------------------------------------ amounts
