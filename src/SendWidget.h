@@ -6,6 +6,8 @@
 
 #include <QWidget>
 
+#include "coins/core/AddressCheck.h"
+
 class QComboBox;
 class QLabel;
 namespace biscuit::coins { class CoinPicker; class CoinSendController; class NetworkPicker; struct CoinParams; }
@@ -61,6 +63,7 @@ private:
     // Biscuit: Bitcoin/Litecoin destinations are detected from the address.
     void updateCoinMode();
     void updateCoinFeeLabel();
+    void updateAddressCheck();
     void fillFromPaymentLink(const QString &data);
 
     biscuit::coins::CoinSendController *m_coinSend = nullptr;
@@ -71,6 +74,9 @@ private:
     QLabel *m_xmrBalance = nullptr;
     void updateXmrBalance();
     QLabel *m_coinHint = nullptr;
+    QString m_detectedAddress;   // the address that last picked the tab
+    QLabel *m_addressCheck = nullptr;   // known address, or a look-alike of one
+    biscuit::coins::KnownAddress m_lookAlike;   // set while the address imitates a known one
     QWidget *m_coinSelectionRow = nullptr;
     QLabel *m_coinSelection = nullptr;
     QLabel *m_coinUnit = nullptr;

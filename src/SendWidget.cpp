@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: The Monero Project
 
 #include "SendWidget.h"
+
+#include <QMessageBox>
 #include "ui_SendWidget.h"
 
 #include <QComboBox>
@@ -147,6 +149,15 @@ SendWidget::SendWidget(Wallet *wallet, QWidget *parent)
     selectionLayout->addWidget(clearSelection);
     selectionLayout->addStretch();
     ui->formLayout->insertRow(row + 2, QString(), m_coinSelectionRow);
+
+    // Under the address: a contact or an address paid before, said plainly;
+    // one that only looks like it (address poisoning), said loudly.
+    m_addressCheck = new QLabel(this);
+    m_addressCheck->setWordWrap(true);
+    m_addressCheck->setTextFormat(Qt::RichText);
+    m_addressCheck->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    ui->formLayout->insertRow(row + 2, QString(), m_addressCheck);
+    ui->formLayout->setRowVisible(m_addressCheck, false);
     connect(vault, &biscuit::coins::CoinVault::coinSelectionChanged, this, &SendWidget::updateCoinMode);
 
     m_coinUnit = new QLabel(this);
@@ -189,7 +200,12 @@ void SendWidget::showCoin(int coinIndex) {
 }
 
 void SendWidget::updateCoinMode() {
-    const auto destination = biscuit::coins::detectCoinDestination(ui->lineAddress->text());
+    const QString addressText = ui->lineAddress->text();
+    const auto destination = biscuit::coins::detectCoinDestination(addressText);
+    // Only a new address picks the tab (and the network): a tab or network
+    // the user clicks stays, even with another coin's address still typed
+    // (after a send refused, say), which that coin then refuses.
+    const bool newAddress = addressText != m_detectedAddress;
     // A pasted address selects its coin (Bitcoin, Litecoin, Ethereum or Monero).
     // An Ethereum address on the USDT or USDC tab stays there: same addresses.
     // A token tab keeps an address of any of its networks' coins: 0x… for
@@ -198,7 +214,7 @@ void SendWidget::updateCoinMode() {
     const QString tabTicker = m_coinPicker->ticker(m_coinPicker->currentIndex());
     const auto *current = biscuit::coins::coinOfTicker(tabTicker);
     QString addressNetwork;
-    if (destination && tabTicker != "ETH" && biscuit::coins::eth::assetSymbols().contains(tabTicker)) {
+    if (newAddress && destination && tabTicker != "ETH" && biscuit::coins::eth::assetSymbols().contains(tabTicker)) {
         const auto *vault = biscuit::coins::CoinVault::forWallet(m_wallet);
         for (const QString &id : vault->enabledAssets(tabTicker)) {
             const auto *info = biscuit::coins::assetInfo(id);
@@ -216,10 +232,18 @@ void SendWidget::updateCoinMode() {
     } else if (WalletManager::addressValid(ui->lineAddress->text().trimmed(), constants::networkType)) {
         detected = 0;
     }
+    if (!newAddress) {
+        detected = -1;
+    }
     // Not a coin of this wallet: stays on Monero, which refuses the address.
     if (detected >= 0 && m_coinPicker->currentIndex() != detected && m_coinPicker->isCoinVisible(detected)) {
         QSignalBlocker blocker(m_coinPicker);
         m_coinPicker->setCurrentIndex(detected);
+    }
+    // Done with this address once its tab is shown (a tab hidden while the
+    // wallet is locked: tried again after unlocking).
+    if (detected < 0 || m_coinPicker->currentIndex() == detected) {
+        m_detectedAddress = addressText;
     }
     const int coinIndex = m_coinPicker->currentIndex();
     const QString ticker = m_coinPicker->ticker(coinIndex);
@@ -313,7 +337,39 @@ void SendWidget::updateCoinMode() {
         }
         this->updateCoinFeeLabel();
     }
+    this->updateAddressCheck();
     this->updateConversionLabel();
+}
+
+void SendWidget::updateAddressCheck() {
+    using namespace biscuit::coins;
+    m_lookAlike = {};
+    const auto destination = detectCoinDestination(ui->lineAddress->text());
+    const auto *vault = CoinVault::forWallet(m_wallet);
+    // The coin of the address, when it is the one being sent (USDT on Tron: Tron).
+    if (!m_coin || !destination || destination->params != m_coin || !vault->isUnlocked()) {
+        ui->formLayout->setRowVisible(m_addressCheck, false);
+        return;
+    }
+    const auto known = knownAddresses(vault, *m_coin);
+    if (const auto k = findKnown(destination->address, known)) {
+        m_addressCheck->setText(QString("<span style=\"color: gray;\">This is %1.</span>").arg(k->label.toHtmlEscaped()));
+        ui->formLayout->setRowVisible(m_addressCheck, true);
+        return;
+    }
+    const auto k = lookAlike(destination->address, known);
+    if (!k) {
+        ui->formLayout->setRowVisible(m_addressCheck, false);
+        return;
+    }
+    m_lookAlike = *k;
+    m_addressCheck->setText(QString(
+        "<span style=\"color: #c0392b;\"><b>Careful: this is not %1.</b> It starts and ends the same, the middle "
+        "differs:</span><br><tt>This one:&nbsp;&nbsp;%2</tt><br><tt>Known one: %3</tt><br>"
+        "<span style=\"color: #c0392b;\">Scammers send tiny amounts from look-alike addresses so that one gets "
+        "copied from the history. Take the address from the person you pay, not from your history.</span>")
+        .arg(k->label.toHtmlEscaped(), groupedAddress(destination->address, k->address), groupedAddress(k->address, destination->address)));
+    ui->formLayout->setRowVisible(m_addressCheck, true);
 }
 
 void SendWidget::updateXmrBalance() {
@@ -492,6 +548,25 @@ void SendWidget::sendClicked() {
     if (m_coin) {
         const auto destination = biscuit::coins::detectCoinDestination(ui->lineAddress->text());
         const QString address = destination ? destination->address : ui->lineAddress->text().trimmed();
+        // A look-alike of a known address: asked once more, Cancel first.
+        this->updateAddressCheck();
+        if (!m_lookAlike.address.isEmpty()) {
+            QMessageBox box(this);
+            box.setWindowTitle("Look-alike address");
+            box.setIcon(QMessageBox::Warning);
+            box.setText(QString("This address only looks like %1.").arg(m_lookAlike.label));
+            box.setInformativeText(QString("This one:   %1\nKnown one: %2\n\nIt starts and ends like the address you "
+                                           "know, but the middle differs: this is how address poisoning scams work. "
+                                           "Send only if you got this address from the person you pay.")
+                                   .arg(address, m_lookAlike.address));
+            auto *anyway = box.addButton("Send anyway", QMessageBox::DestructiveRole);
+            box.addButton(QMessageBox::Cancel);
+            box.setDefaultButton(QMessageBox::Cancel);
+            box.exec();
+            if (box.clickedButton() != anyway) {
+                return;
+            }
+        }
         if (m_coin->ethereum) {
             m_coinSend->sendEthereum(this, m_asset, address, ui->lineAmount->text());
             return;

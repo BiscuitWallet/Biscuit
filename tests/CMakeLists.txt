@@ -61,3 +61,6 @@ endif()
 biscuit_add_test(test_tron test_tron.cpp)
 target_link_libraries(test_tron PRIVATE biscuit_coins_core)
 target_compile_definitions(test_tron PRIVATE BISCUIT_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+
+biscuit_add_test(test_address_check test_address_check.cpp)
+target_link_libraries(test_address_check PRIVATE biscuit_coins_core)

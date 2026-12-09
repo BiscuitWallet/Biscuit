@@ -10,6 +10,7 @@
 #include <QPointer>
 #include <QString>
 
+#include "AddressCheck.h"
 #include "CoinParams.h"
 
 class QWidget;
@@ -30,6 +31,11 @@ struct CoinDestination {
     QString amount;   // from the URI, empty if none
 };
 std::optional<CoinDestination> detectCoinDestination(const QString &text);
+
+// The addresses of `params` the user trusts, to spot a look-alike: its
+// contacts, and (Ethereum, Solana, Tron) the addresses paid before, newest
+// first. Bitcoin-like history does not keep where coins went: contacts only.
+QList<KnownAddress> knownAddresses(const CoinVault *vault, const CoinParams &params);
 
 // "€0.05": an amount of a coin in the preferred currency ("less than €0.01"
 // below a cent), empty while prices are unknown.

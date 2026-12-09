@@ -99,6 +99,43 @@ std::optional<CoinDestination> detectCoinDestination(const QString &text) {
     return std::nullopt;
 }
 
+QList<KnownAddress> knownAddresses(const CoinVault *vault, const CoinParams &params) {
+    QList<KnownAddress> list;
+    if (!vault || !vault->isUnlocked()) {
+        return list;
+    }
+    for (const CoinVault::Contact &c : vault->contacts(params)) {
+        list.append({c.address, QString("your contact \"%1\"").arg(c.name)});
+    }
+    QSet<QString> seen;
+    auto paid = [&list, &seen](const QString &address, const QDateTime &time) {
+        if (address.isEmpty() || seen.contains(address.toLower())) {
+            return;
+        }
+        seen.insert(address.toLower());
+        list.append({address, time.isValid() ? QString("an address you paid on %1").arg(time.toLocalTime().toString("yyyy-MM-dd"))
+                                             : QString("an address you just paid")});
+    };
+    for (const auto &entry : vault->wallets(params)) {
+        if (entry.eth) {
+            for (const eth::Network *network : eth::networks()) {
+                for (const eth::HistoryEntry &e : entry.on(*network)->history()) {
+                    if (!e.incoming && !e.failed && e.counterparty.size() == 20) paid(eth::checksumAddress(e.counterparty), e.time);
+                }
+            }
+        } else if (entry.sol) {
+            for (const sol::HistoryEntry &e : entry.sol->history()) {
+                if (!e.incoming && !e.failed && !e.counterparty.isEmpty()) paid(sol::addressText(e.counterparty), e.time);
+            }
+        } else if (entry.trx) {
+            for (const tron::HistoryEntry &e : entry.trx->history()) {
+                if (!e.incoming && !e.failed && !e.counterparty.isEmpty()) paid(tron::addressText(e.counterparty), e.time);
+            }
+        }
+    }
+    return list;
+}
+
 QList<FeeLevel> feeLevels(const CoinParams &params) {
     const double blockMinutes = params == litecoin() ? 2.5 : params == dogecoin() ? 1.0 : 10.0;
     auto duration = [blockMinutes](int blocks) {

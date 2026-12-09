@@ -52,6 +52,19 @@ namespace {
         return ethereumAssetIcon(ticker);
     }
 
+    // An incoming row from an address made to look like a known one: the
+    // scammer's, waiting to be copied from here (address poisoning).
+    void markLookAlike(QTreeWidgetItem *item, const QString &sender, const QList<KnownAddress> &known) {
+        const auto k = lookAlike(sender, known);
+        if (!k) {
+            return;
+        }
+        for (int c = 0; c < item->columnCount(); ++c) item->setForeground(c, QColor(0xc0, 0x39, 0x2b));
+        item->setText(ColStatus, "Look-alike sender");
+        item->setToolTip(ColStatus, QString("Sent from %1, which imitates %2 (same start and end, another middle). "
+                                            "A scam: never copy this address to pay.").arg(sender, k->label));
+    }
+
     QString statusText(bool pending, bool failed, quint64 confirmations, quint64 required) {
         if (failed) return "Failed";
         if (pending || confirmations == 0) return "Unconfirmed";
@@ -251,6 +264,7 @@ void CoinHistorySwitcher::fillEthereumTrees() {
     for (const auto &entry : m_vault->wallets(ethereum())) {
         for (const eth::Network *network : eth::networks()) wallets.emplace_back(entry, network);
     }
+    const auto known = knownAddresses(m_vault, ethereum());
     for (const auto &[entry, network] : wallets) {
         const EthWallet *wallet = entry.on(*network);
         for (const eth::HistoryEntry &e : wallet->history()) {
@@ -286,6 +300,7 @@ void CoinHistorySwitcher::fillEthereumTrees() {
                 item->setText(ColTx, hash);
                 item->setData(ColDate, WalletIdRole, entry.id);
                 item->setData(ColDate, BumpableRole, e.block == 0 && wallet->canSpeedUp(e.hash));
+                if (e.incoming && e.counterparty.size() == 20) markLookAlike(item, eth::checksumAddress(e.counterparty), known);
             }
         }
     }
@@ -296,6 +311,7 @@ void CoinHistorySwitcher::fillSolanaTree() {
         return;
     }
     const QString selectedId = m_vault->selectedId(solana());
+    const auto known = knownAddresses(m_vault, solana());
     for (const auto &entry : m_vault->wallets(solana())) {
         for (const sol::HistoryEntry &e : entry.sol->history()) {
             const QString amount = QString("%1%2 SOL").arg(e.incoming ? "+" : "-", sol::formatAmount(e.amount));
@@ -323,6 +339,7 @@ void CoinHistorySwitcher::fillSolanaTree() {
                 item->setText(ColStatus, status);
                 item->setText(ColTx, e.signature);
                 item->setData(ColDate, WalletIdRole, entry.id);
+                if (e.incoming && !e.counterparty.isEmpty()) markLookAlike(item, sol::addressText(e.counterparty), known);
             }
         }
     }
@@ -333,6 +350,7 @@ void CoinHistorySwitcher::fillTronTrees() {
         return;
     }
     const QString selectedId = m_vault->selectedId(tronCoin());
+    const auto known = knownAddresses(m_vault, tronCoin());
     for (const auto &entry : m_vault->wallets(tronCoin())) {
         for (const tron::HistoryEntry &e : entry.trx->history()) {
             const bool token = e.asset != tronCoin().ticker;
@@ -369,6 +387,7 @@ void CoinHistorySwitcher::fillTronTrees() {
                 item->setText(ColStatus, status);
                 item->setText(ColTx, QString::fromLatin1(e.txid.toHex()));
                 item->setData(ColDate, WalletIdRole, entry.id);
+                if (e.incoming && !e.counterparty.isEmpty()) markLookAlike(item, tron::addressText(e.counterparty), known);
             }
         }
     }
