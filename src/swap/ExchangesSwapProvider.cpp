@@ -16,6 +16,7 @@
 #include "coins/core/Addresses.h"
 #include "coins/core/CoinParams.h"
 #include "coins/core/Eth.h"
+#include "coins/core/Tron.h"
 #include "constants.h"
 #include "datafeed/core/PublicData.h"
 #include "libwalletqt/WalletManager.h"
@@ -228,8 +229,10 @@ void ExchangesSwapProvider::validateAddress(const Asset &asset, const QString &a
         valid = coins::isValidAddress(address, coins::litecoin());
     } else if (asset.network == "ERC20") {
         valid = coins::eth::parseAddress(address).has_value();
+    } else if ((asset.ticker == "trx" && asset.network == "Mainnet") || asset.network == "TRC20") {
+        valid = coins::tron::parseAddress(address).has_value();
     } else {
-        // A coin Biscuit does not hold (SOL, USDT on Tron…): the exchange
+        // A coin Biscuit does not hold (SOL…): the exchange
         // checks the address when the swap is created, and refuses a bad one.
         valid = !address.isEmpty();
     }

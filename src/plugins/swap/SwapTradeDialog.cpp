@@ -110,7 +110,7 @@ void SwapTradeDialog::updateView() {
     ui->line_support->setText(t->supportUrl);
 
     // Biscuit holds XMR, BTC, LTC, DOGE, ETH, USDT and USDC on Ethereum and on
-    // Arbitrum, and SOL: the deposit can be sent from here (or the user is
+    // Arbitrum, SOL, TRX and USDT on Tron: the deposit can be sent from here (or the user is
     // told how, if not added).
     const QString f = t->from.ticker;
     const bool fromThisWallet = f == QLatin1String("xmr")
@@ -118,7 +118,9 @@ void SwapTradeDialog::updateView() {
                                     && t->from.network == QLatin1String("Mainnet"))
                                 || ((f == QLatin1String("eth") || f == QLatin1String("usdt") || f == QLatin1String("usdc"))
                                     && (t->from.network == QLatin1String("ERC20") || t->from.network == QLatin1String("Arbitrum")))
-                                || (f == QLatin1String("sol") && t->from.network == QLatin1String("Mainnet"));
+                                || (f == QLatin1String("sol") && t->from.network == QLatin1String("Mainnet"))
+                                || (f == QLatin1String("trx") && t->from.network == QLatin1String("Mainnet"))
+                                || (f == QLatin1String("usdt") && t->from.network == QLatin1String("TRC20"));
     const bool awaitingDeposit = t->status == TradeStatus::New || t->status == TradeStatus::Waiting;
     ui->btn_send->setVisible(fromThisWallet && !demo);
     ui->btn_send->setEnabled(awaitingDeposit && t->depositTxId.isEmpty());

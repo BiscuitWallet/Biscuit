@@ -29,6 +29,7 @@ namespace {
         {"eth", "Arbitrum", "Ethereum (Arbitrum One)", 11.0, "0.002"},
         {"usdt", "Arbitrum", "Tether (Arbitrum One)", 0.004, "5"},
         {"sol", "Mainnet", "Solana", 0.6, "0.05"},
+        {"trx", "Mainnet", "TRON", 0.0012, "20"},
     };
 
     struct DemoExchange {

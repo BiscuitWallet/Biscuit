@@ -529,10 +529,15 @@ void SwapWidget::onGetOffers() {
         Utils::showError(this, "Invalid amount", "SOL amounts have at most 9 decimals.");
         return;
     }
-    const auto *typedAsset = biscuit::coins::eth::findAsset(typedTicker);
+    const auto *typedAsset = biscuit::coins::assetInfo(typedTicker);
     if (typedAsset && !biscuit::coins::eth::parseAmount(amountText, typedAsset->decimals)) {
         Utils::showError(this, "Invalid amount", QString("%1 amounts have at most %2 decimals.")
                                                  .arg(typedAsset->symbol).arg(typedAsset->decimals));
+        return;
+    }
+    if (typedTicker == biscuit::coins::tronCoin().ticker
+        && !biscuit::coins::eth::parseAmount(amountText, biscuit::coins::tron::trxDecimals)) {
+        Utils::showError(this, "Invalid amount", "TRX amounts have at most 6 decimals.");
         return;
     }
 
@@ -707,6 +712,29 @@ void SwapWidget::onMax() {
         clearOffers();
         return;
     }
+    if (params->tron) {
+        // TRX: the balance less the fee to an address in use (the exchange's);
+        // USDT: all of it, its fee is paid in TRX.
+        const TronWallet *trx = vault->tronWallet();
+        if (!trx || trx->status() != TronWallet::Status::Synchronized) {
+            Utils::showInfo(this, "Not synchronized", "Wait until your Tron wallet is synchronized.");
+            return;
+        }
+        const bool token = ticker != params->ticker;
+        tron::u128 available = token ? trx->balance("USDT") : 0;
+        if (!token) {
+            const qint64 fee = trx->estimatedFee("TRX").value_or(0);
+            available = trx->balance() > fee ? tron::u128(trx->balance() - fee) : 0;
+        }
+        if (available == 0) {
+            Utils::showInfo(this, "Nothing to send", QString("Your Tron wallet \"%1\" has no %2 to send.")
+                                                     .arg(vault->selectedName(*params), token ? "USDT" : "TRX"));
+            return;
+        }
+        ui->line_amount->setText(eth::formatAmount(available, token ? TronWallet::decimals("USDT") : tron::trxDecimals));
+        clearOffers();
+        return;
+    }
     CoinWallet *coin = vault->wallet(*params);
     if (coin->status() != CoinWallet::Status::Synchronized) {
         Utils::showInfo(this, "Not synchronized", QString("Wait until your %1 wallet is synchronized.").arg(params->name));
@@ -756,13 +784,13 @@ void SwapWidget::updateWalletRows() {
     const Asset to = assetOf(ui->combo_to);
     const bool receiveInWallet = ui->combo_receiveMode->currentIndex() == ModeNewWalletAddress;
     // Bars: Bitcoin, Litecoin, Dogecoin, Ethereum (showing the swapped ETH,
-    // USDT or USDC), Solana.
+    // USDT or USDC), Solana, Tron (TRX or USDT).
     auto activate = [](const QList<biscuit::coins::CoinWalletBar *> &bars, const QString &ticker) {
         const auto *params = biscuit::coins::coinOfTicker(ticker);
         const auto &order = biscuit::coins::walletCoins();
         for (int i = 0; i < bars.size(); ++i) {
             bars.at(i)->setActive(params == order.value(i));
-            if (params && params->ethereum) bars.at(i)->setAsset(ticker);
+            if (params && (params->ethereum || params->tron)) bars.at(i)->setAsset(ticker);
         }
         return params != nullptr;
     };
@@ -796,6 +824,21 @@ void SwapWidget::sendCoinDeposit(const Trade &trade) {
         m_pendingDepositProvider = trade.providerId;
         m_pendingDepositTrade = trade.tradeId;
         m_coins->sendEthereum(this, ticker, trade.depositAddress, trade.amountFrom);
+        return;
+    }
+    if (params->tron) {
+        // TRX, whole balance (Max), floating rate: everything, if the fee went
+        // up since. USDT: the exact amount, its fee is paid in TRX.
+        const bool token = ticker != params->ticker;
+        const TronWallet *trx = vault->tronWallet();
+        const auto sun = eth::parseAmount(trade.amountFrom, tron::trxDecimals);
+        const qint64 fee = trx ? trx->estimatedFee("TRX").value_or(0) : 0;
+        const bool all = !token && trade.rateType != RateType::Fixed && trx && sun
+                         && *sun + tron::u128(fee) >= tron::u128(trx->balance());
+        m_pendingDepositProvider = trade.providerId;
+        m_pendingDepositTrade = trade.tradeId;
+        m_coins->sendTron(this, token ? QString("USDT") : QString("TRX"), trade.depositAddress,
+                          all ? QString("all") : trade.amountFrom);
         return;
     }
     if (params->solana) {
@@ -837,6 +880,9 @@ QString SwapWidget::walletTicker(const Asset &asset) {
         if (asset.ticker == QLatin1String("ltc")) return "LTC";
         if (asset.ticker == QLatin1String("doge")) return "DOGE";
         if (asset.ticker == QLatin1String("sol")) return "SOL";
+        if (asset.ticker == QLatin1String("trx")) return "TRX";
+    } else if (asset.network == QLatin1String("TRC20")) {
+        if (asset.ticker == QLatin1String("usdt")) return biscuit::coins::tronUsdtId;
     } else if (asset.network == QLatin1String("ERC20")) {
         if (asset.ticker == QLatin1String("eth")) return "ETH";
         if (asset.ticker == QLatin1String("usdt")) return "USDT";
@@ -877,7 +923,7 @@ QString SwapWidget::coinWalletLabel(const Asset &asset) const {
     using namespace biscuit::coins;
     const CoinParams *params = coinOfTicker(walletTicker(asset));
     CoinVault *vault = CoinVault::forWallet(m_wallet);
-    const QString kind = params && (params->ethereum || params->solana) ? params->name : asset.ticker.toUpper();
+    const QString kind = params && (params->ethereum || params->solana || params->tron) ? params->name : asset.ticker.toUpper();
     if (params && vault && vault->wallets(*params).size() > 1) {
         return QString("your %1 wallet \"%2\" in Biscuit").arg(kind, vault->selectedName(*params));
     }
@@ -897,13 +943,14 @@ QString SwapWidget::coinWalletAddress(const Asset &asset) {
     if (!m_coins->ensureReady(this, *params) && !vault->hasCoin(*params)) {
         return {};
     }
-    // A token not shown yet: same address as ETH, but say it first.
-    if (params->ethereum && vault->assetState(ticker) != CoinVault::CoinState::Ready
+    // A token not shown yet: same address as its coin (ETH, TRX), but say it first.
+    if ((params->ethereum || params->tron) && vault->assetState(ticker) != CoinVault::CoinState::Ready
         && !addAssetToWallet(vault, ticker, this)) {
         return {};
     }
     const QString address = params->ethereum ? (vault->ethereum() ? vault->ethereum()->addressText() : QString())
                             : params->solana ? (vault->solana() ? vault->solana()->addressText() : QString())
+                            : params->tron   ? (vault->tronWallet() ? vault->tronWallet()->addressText() : QString())
                                              : vault->wallet(*params)->receiveAddress();
     if (address.isEmpty()) {
         Utils::showError(this, "Address not ready", QString("Your %1 wallet is not ready yet. Try again in a moment.").arg(params->name));
@@ -978,6 +1025,14 @@ void SwapWidget::createTrade(const Quote &quote) {
         if (asset == Asset{"sol", "Mainnet"}) {
             QString error;
             if (!biscuit::coins::sol::parseAddress(address, &error)) {
+                Utils::showError(this, "Invalid address", error);
+                return;
+            }
+        }
+        // Tron: T… with a checksum (a 0x address here would be lost).
+        if (asset == Asset{"trx", "Mainnet"} || asset == Asset{"usdt", "TRC20"}) {
+            QString error;
+            if (!biscuit::coins::tron::parseAddress(address, &error)) {
                 Utils::showError(this, "Invalid address", error);
                 return;
             }

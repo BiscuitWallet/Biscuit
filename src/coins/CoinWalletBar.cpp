@@ -164,7 +164,14 @@ void CoinWalletBar::updateBalances() {
     }
     if (m_params.tron) {
         const TronWallet *trx = m_vault->tronWallet();
-        QString text = trx ? QString("Balance: <b>%1</b>").arg(tronText(trx)) : QString();
+        QString text;
+        if (trx && m_asset == tronUsdtId) {
+            // USDT, and the TRX that pays its fees.
+            text = QString("Balance: <b>%1 USDT</b> · %2").arg(eth::formatAmount(trx->balance("USDT"), TronWallet::decimals("USDT")),
+                                                              tronText(trx));
+        } else if (trx) {
+            text = QString("Balance: <b>%1</b>").arg(tronText(trx));
+        }
         if (trx && !trx->controlled()) {
             text += " · <span style=\"color: #c0392b;\">controlled by other keys</span>";
         }

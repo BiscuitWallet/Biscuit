@@ -263,7 +263,10 @@ private slots:
             {"name": "USDC.e (Arbitrum One)", "ticker": "usdce", "network": "Arbitrum", "memo": false, "minimum": 5.2118, "maximum": 1628687.35},
             {"name": "Tether (Arbitrum One)", "ticker": "usdt", "network": "Arbitrum", "memo": false, "minimum": 5.216441, "maximum": 1630137.7},
             {"name": "MAGIC (ARBITRUM)", "ticker": "MAGIC", "network": "ARBITRUM", "memo": false, "minimum": 10, "maximum": 1000},
-            {"name": "Ethereum (Arbitrum One)", "ticker": "eth", "network": "Arbitrum", "memo": false, "minimum": 0.002131, "maximum": 665.9}
+            {"name": "Ethereum (Arbitrum One)", "ticker": "eth", "network": "Arbitrum", "memo": false, "minimum": 0.002131, "maximum": 665.9},
+            {"name": "TRON (BEP20)", "ticker": "trx", "network": "BEP20", "memo": false, "minimum": 15.6, "maximum": 4877828.8},
+            {"name": "Tether (TRC20)", "ticker": "usdt", "network": "TRC20", "memo": false, "minimum": 5.216441, "maximum": 1630137.7},
+            {"name": "TRON", "ticker": "trx", "network": "Mainnet", "memo": false, "minimum": 15.6, "maximum": 4877828.8}
         ])json";
         const auto parsed = trocador::parseCoins(coins, nullptr);
         QVERIFY(parsed.has_value());
@@ -271,7 +274,7 @@ private slots:
         // USDT on Ethereum and ETH and USDT on Arbitrum are offered (Biscuit
         // holds them), never LTC on BSC, Lightning BTC, nor the bridged
         // USDC.e or other tokens on Arbitrum.
-        QCOMPARE(offered.size(), 6);
+        QCOMPARE(offered.size(), 8);
         QCOMPARE(offered.at(0).asset, Asset({"xmr", "Mainnet"}));
         QCOMPARE(offered.at(1).asset, Asset({"btc", "Mainnet"}));
         QCOMPARE(offered.at(2).asset, Asset({"ltc", "Mainnet"}));
@@ -282,6 +285,11 @@ private slots:
         QCOMPARE(offered.at(5).asset, Asset({"usdt", "Arbitrum"}));
         QCOMPARE(offered.at(5).asset.displayName(), QString("USDT (Arbitrum)"));
         QCOMPARE(Asset({"eth", "ERC20"}).displayName(), QString("ETH"));
+        // Tron: TRX itself (not TRX on BSC) and USDT on Tron.
+        QCOMPARE(offered.at(6).asset, Asset({"trx", "Mainnet"}));
+        QCOMPARE(offered.at(6).asset.displayName(), QString("TRX"));
+        QCOMPARE(offered.at(7).asset, Asset({"usdt", "TRC20"}));
+        QCOMPARE(offered.at(7).asset.displayName(), QString("USDT (TRC20)"));
     }
 
     void relayErrorsAreNotTrocadorErrors() {

@@ -263,7 +263,8 @@ QList<AssetInfo> walletAssets(const QList<AssetInfo> &partnerAssets) {
     // holds ("usdce" is the bridged USDC.e).
     const QList<Asset> held{{"xmr", "Mainnet"}, {"btc", "Mainnet"}, {"ltc", "Mainnet"}, {"doge", "Mainnet"},
                             {"eth", "ERC20"}, {"usdt", "ERC20"}, {"usdc", "ERC20"},
-                            {"eth", "Arbitrum"}, {"usdt", "Arbitrum"}, {"usdc", "Arbitrum"}, {"sol", "Mainnet"}};
+                            {"eth", "Arbitrum"}, {"usdt", "Arbitrum"}, {"usdc", "Arbitrum"}, {"sol", "Mainnet"},
+                            {"trx", "Mainnet"}, {"usdt", "TRC20"}};
     for (const Asset &wanted : held) {
         for (const AssetInfo &info : partnerAssets) {
             if (info.asset == wanted) {
