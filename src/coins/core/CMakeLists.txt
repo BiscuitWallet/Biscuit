@@ -21,6 +21,7 @@ add_library(biscuit_coins_core STATIC
         SolApi.cpp
         AddressCheck.cpp
         Assets.cpp
+        NoticeTracker.cpp
         Tron.cpp
         TronApi.cpp
         Keccak.c

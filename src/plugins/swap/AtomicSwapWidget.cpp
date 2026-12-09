@@ -22,6 +22,8 @@
 #include "widgets/PixelIcons.h"
 #include "widgets/RetroBusyBar.h"
 #include "utils/config.h"
+#include "WindowManager.h"
+#include "libwalletqt/WalletManager.h"
 
 using namespace biscuit::swap;
 
@@ -56,6 +58,9 @@ AtomicSwapWidget::AtomicSwapWidget(Wallet *wallet, QWidget *parent)
     connect(ui->tree_offers, &QTreeWidget::itemSelectionChanged, this, &AtomicSwapWidget::updateSwapButton);
     connect(ui->tree_offers, &QTreeWidget::itemDoubleClicked, this, &AtomicSwapWidget::onSwap);
     connect(m_runner, &AtomicSwapRunner::recordsChanged, this, &AtomicSwapWidget::refreshSwaps);
+    // A notification when a swap ends (the stages at startup are only remembered).
+    connect(m_runner, &AtomicSwapRunner::recordsChanged, this, &AtomicSwapWidget::notifySwapChanges);
+    notifySwapChanges();
     connect(ui->btn_clearSwaps, &QPushButton::clicked, this, &AtomicSwapWidget::onClearSwaps);
     connect(m_runner, &AtomicSwapRunner::activity, this, [this](const QString &, const QString &text) {
         ui->label_swapActivity->setText(text);
@@ -387,6 +392,25 @@ void AtomicSwapWidget::onSwap() {
         Utils::showError(this, "Could not start the swap", error);
     }
     updateSwapButton();
+}
+
+void AtomicSwapWidget::notifySwapChanges() {
+    for (const atomic::AtomicSwapRecord &r : m_runner->records()) {
+        if (!m_notices.newState(r.id, r.stage)) {
+            continue;
+        }
+        const bool hide = conf()->get(Config::hideBalance).toBool();
+        if (r.stage == atomic::stage::done) {
+            windowManager()->notify("Atomic swap finished",
+                                    hide ? QString("The XMR is in your Monero wallet.")
+                                         : QString("%1 XMR received in your Monero wallet.")
+                                           .arg(WalletManager::displayAmount(r.expectedXmrAtomic(), false)), 8000);
+        } else if (r.stage == atomic::stage::refunded) {
+            windowManager()->notify("Atomic swap refunded", "The BTC is back in your Bitcoin wallet.", 8000);
+        } else if (r.stage == atomic::stage::punished) {
+            windowManager()->notify("Atomic swap failed", "The BTC was kept by the maker. Open Swap › Atomic for the details.", 8000);
+        }
+    }
 }
 
 void AtomicSwapWidget::refreshSwaps() {

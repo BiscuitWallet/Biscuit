@@ -18,6 +18,7 @@
 #include "coins/CoinContactsSwitcher.h"
 #include "coins/CoinHistorySwitcher.h"
 #include "coins/CoinReceiveSwitcher.h"
+#include "coins/PaymentNotifier.h"
 #include "coins/CoinSetupDialog.h"
 #include "coins/CoinVault.h"
 
@@ -159,6 +160,13 @@ MainWindow::MainWindow(WindowManager *windowManager, Wallet *wallet, QWidget *pa
         connect(coinVault, signal, this, &MainWindow::updateBalance);
         connect(coinVault, signal, this, &MainWindow::updateCoinsSyncStatus);
     }
+    // Biscuit: "Payment received" for the other coins too (Monero's is below).
+    auto *payments = new biscuit::coins::PaymentNotifier(coinVault, this);
+    connect(payments, &biscuit::coins::PaymentNotifier::paymentReceived, this, [this](const QString &text) {
+        if (!m_locked) {
+            m_windowManager->notify("Payment received", text, 5000);
+        }
+    });
 
     connect(m_windowManager->eventFilter, &EventFilter::userActivity, this, &MainWindow::userActivity);
     connect(&m_checkUserActivity, &QTimer::timeout, this, &MainWindow::checkUserActivity);

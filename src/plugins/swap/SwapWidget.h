@@ -7,6 +7,7 @@
 #include <QPointer>
 #include <QWidget>
 
+#include "coins/core/NoticeTracker.h"
 #include "swap/SwapManager.h"
 
 class InfoFrame;
@@ -87,6 +88,7 @@ private:
     void showTrade(const QString &providerId, const QString &tradeId);
     void sendDeposit(const biscuit::swap::Trade &trade);
     void sendCoinDeposit(const biscuit::swap::Trade &trade);
+    void notifyTradeChanges();
 
     QScopedPointer<Ui::SwapWidget> ui;
     QPointer<Wallet> m_wallet;
@@ -101,6 +103,7 @@ private:
     QList<biscuit::coins::CoinWalletBar *> m_fromBars;   // Bitcoin, Litecoin
     QList<biscuit::coins::CoinWalletBar *> m_toBars;
     QList<biscuit::swap::Quote> m_quotes;
+    biscuit::coins::NoticeTracker m_notices;   // statuses already notified
     bool m_updating = false;
     bool m_assetsLoaded = false;    // the coin list came in
     bool m_loadingAssets = false;   // a request for it is on its way

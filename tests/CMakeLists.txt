@@ -64,3 +64,6 @@ target_compile_definitions(test_tron PRIVATE BISCUIT_TEST_DATA_DIR="${CMAKE_CURR
 
 biscuit_add_test(test_address_check test_address_check.cpp)
 target_link_libraries(test_address_check PRIVATE biscuit_coins_core)
+
+biscuit_add_test(test_notice_tracker test_notice_tracker.cpp)
+target_link_libraries(test_notice_tracker PRIVATE biscuit_coins_core)

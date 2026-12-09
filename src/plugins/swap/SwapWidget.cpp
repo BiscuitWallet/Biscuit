@@ -237,6 +237,10 @@ SwapWidget::SwapWidget(Wallet *wallet, QWidget *parent)
     connect(ui->btn_details, &QPushButton::clicked, this, &SwapWidget::onShowTradeDetails);
     connect(ui->btn_refresh, &QPushButton::clicked, m_manager, &SwapManager::refreshNow);
     connect(m_manager, &SwapManager::tradesChanged, this, &SwapWidget::refreshTrades);
+    // A notification when a swap ends, also with the Swap tab closed (the
+    // statuses at startup are only remembered).
+    connect(m_manager, &SwapManager::tradesChanged, this, &SwapWidget::notifyTradeChanges);
+    notifyTradeChanges();
 
     // Record the txid when the user confirms a deposit sent from this wallet.
     connect(m_wallet, &Wallet::transactionCommitted, this,
@@ -872,6 +876,29 @@ void SwapWidget::sendCoinDeposit(const Trade &trade) {
     m_pendingDepositProvider = trade.providerId;
     m_pendingDepositTrade = trade.tradeId;
     m_coins->send(this, *params, trade.depositAddress, amountText, 6);
+}
+
+void SwapWidget::notifyTradeChanges() {
+    for (const Trade &t : m_manager->trades()) {
+        if (!m_notices.newState(t.providerId + ':' + t.tradeId, tradeStatusToString(t.status))) {
+            continue;
+        }
+        QString title, help;
+        switch (t.status) {
+            case TradeStatus::Finished: title = "Swap finished"; break;
+            case TradeStatus::Refunded: title = "Swap refunded"; help = "The deposit went back to the refund address."; break;
+            case TradeStatus::Failed: title = "Swap failed"; help = "Open Swap for the support details."; break;
+            case TradeStatus::Halted: title = "Swap halted"; help = "Open Swap for the support details."; break;
+            case TradeStatus::Expired: title = "Swap expired"; help = "No deposit arrived in time."; break;
+            case TradeStatus::PaidPartially: title = "Swap: deposit too small"; help = "Open Swap for the support details."; break;
+            default: continue;   // in progress: the Swap tab shows it
+        }
+        const bool hide = conf()->get(Config::hideBalance).toBool();
+        QString text = hide ? QString("%1 → %2").arg(t.from.displayName(), t.to.displayName())
+                            : QString("%1 %2 → %3 %4").arg(t.amountFrom, t.from.displayName(), t.amountTo, t.to.displayName());
+        if (!help.isEmpty()) text += "\n" + help;
+        windowManager()->notify(title, text, 8000);
+    }
 }
 
 QString SwapWidget::walletTicker(const Asset &asset) {

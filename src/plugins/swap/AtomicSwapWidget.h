@@ -12,6 +12,7 @@ class QTimer;
 class Wallet;
 
 #include "swap/AtomicSwapDaemon.h"
+#include "coins/core/NoticeTracker.h"
 #include "swap/AtomicSwapRunner.h"
 
 namespace Ui {
@@ -42,6 +43,7 @@ private:
     void onFinished();
     void onSwap();
     void refreshSwaps();
+    void notifySwapChanges();
     void onClearSwaps();
     void updateSwapButton();
 
@@ -68,6 +70,7 @@ private:
     Wallet *m_wallet;
     biscuit::swap::AtomicSwapDaemon *m_daemon;
     biscuit::swap::AtomicSwapRunner *m_runner;
+    biscuit::coins::NoticeTracker m_notices;   // stages already notified
     QList<biscuit::swap::atomic::MakerOffer> m_shownOffers;   // rows of tree_offers
     biscuit::swap::atomic::DiscoverySummary m_summary;
     QList<biscuit::swap::atomic::MakerOffer> m_offers;
