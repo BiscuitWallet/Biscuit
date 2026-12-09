@@ -26,6 +26,20 @@ QList<AtomicSwapRecord> withoutFinished(const QList<AtomicSwapRecord> &records, 
     return kept;
 }
 
+int cancelInterruptedSetups(QList<AtomicSwapRecord> &records) {
+    int changed = 0;
+    for (AtomicSwapRecord &r : records) {
+        if (r.stage == stage::setup) {
+            r.stage = stage::cancelled;
+            if (r.error.isEmpty()) {
+                r.error = "Interrupted before any BTC was sent (Biscuit was closed during the agreement).";
+            }
+            ++changed;
+        }
+    }
+    return changed;
+}
+
 bool fundsAtStake(const QString &s) {
     return !isFinalStage(s) && s != stage::setup;
 }

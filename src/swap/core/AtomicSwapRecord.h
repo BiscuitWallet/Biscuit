@@ -68,6 +68,12 @@ namespace biscuit::swap::atomic {
     // any swap that may still resume or refund stays.
     QList<AtomicSwapRecord> withoutFinished(const QList<AtomicSwapRecord> &records, const QString &runningId);
 
+    // Swaps saved during setup whose helper is gone (Biscuit closed or killed
+    // before the maker answered): no BTC was locked and they never resume, so
+    // they become "cancelled" instead of keeping the wallet's sends paused.
+    // Returns how many changed.
+    int cancelInterruptedSetups(QList<AtomicSwapRecord> &records);
+
     // Newest first.
     QList<AtomicSwapRecord> recordsFromJson(const QByteArray &json);
     QByteArray recordsToJson(const QList<AtomicSwapRecord> &records);

@@ -71,6 +71,30 @@ private slots:
         QCOMPARE(withoutFinished({}, {}).size(), 0);
     }
 
+    void interruptedSetupsAreCancelled() {
+        auto record = [](const QString &id, const QString &stage, const QString &error = {}) {
+            AtomicSwapRecord r;
+            r.id = id;
+            r.stage = stage;
+            r.error = error;
+            return r;
+        };
+        QList<AtomicSwapRecord> records = {
+            record("setup", stage::setup), record("refused", stage::setup, "maker said no"),
+            record("locked", stage::btcLocked), record("refunding", stage::refunding), record("done", stage::done),
+        };
+        QCOMPARE(cancelInterruptedSetups(records), 2);
+        QCOMPARE(records[0].stage, stage::cancelled);
+        QVERIFY(!records[0].error.isEmpty());
+        QCOMPARE(records[1].stage, stage::cancelled);
+        QCOMPARE(records[1].error, QString("maker said no"));
+        // BTC may be locked: these must still resume.
+        QCOMPARE(records[2].stage, stage::btcLocked);
+        QCOMPARE(records[3].stage, stage::refunding);
+        QCOMPARE(records[4].stage, stage::done);
+        QCOMPARE(cancelInterruptedSetups(records), 0);
+    }
+
     void failureReasons() {
         QCOMPARE(failureReason(""), QString());
         // Real message from a maker whose offer said 0.000001 BTC.

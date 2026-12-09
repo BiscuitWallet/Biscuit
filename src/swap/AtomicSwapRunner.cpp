@@ -77,6 +77,9 @@ AtomicSwapRunner::AtomicSwapRunner(Wallet *wallet, QObject *parent)
     , m_wallet(wallet)
 {
     m_records = recordsFromJson(m_wallet->getCacheAttribute(walletAttribute).toUtf8());
+    // No helper runs yet: a swap still "agreeing with the maker" was cut off
+    // (Biscuit closed, Tails shut down) and would lock the wallet's sends forever.
+    const bool interrupted = cancelInterruptedSetups(m_records) > 0;
     // Swaps that stopped before this was recorded: add the maker's reason.
     for (AtomicSwapRecord &r : m_records) {
         const QString refusal = r.stage == stage::cancelled ? lastSetupRefusal(r.id) : QString();
@@ -99,7 +102,11 @@ AtomicSwapRunner::AtomicSwapRunner(Wallet *wallet, QObject *parent)
             QTimer::singleShot(0, this, &AtomicSwapRunner::resumeNext);
         }
     }
-    updateSpendLocks();
+    if (interrupted) {
+        save();     // also updates the spend locks
+    } else {
+        updateSpendLocks();
+    }
     runners().append(this);
 }
 
