@@ -60,7 +60,7 @@ private:
     QList<CoinWidgets> m_coinWidgets;
 
     struct EthWidgets {
-        const CoinParams *params = nullptr;   // Ethereum or Solana
+        const CoinParams *params = nullptr;   // Ethereum, Solana or Tron
         QString asset;                     // "ETH", "USDT", "USDC.ARB", "SOL"…: one page each
         QStackedWidget *state = nullptr;   // 0 = not added or locked, 1 = address
         QLabel *setupText = nullptr;

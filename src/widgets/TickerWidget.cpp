@@ -101,6 +101,12 @@ void BalanceTickerWidget::updateDisplay() {
             balanceFiatAmount += appData()->prices.convert("SOL", fiatCurrency,
                                                            biscuit::coins::sol::formatAmount(entry.sol->balance()).toDouble());
         }
+        for (const auto &entry : vault->wallets(biscuit::coins::tronCoin())) {
+            for (const QString asset : {"TRX", "USDT"}) {
+                const QString amount = biscuit::coins::eth::formatAmount(entry.trx->balance(asset), biscuit::coins::TronWallet::decimals(asset));
+                balanceFiatAmount += appData()->prices.convert(asset, fiatCurrency, amount.toDouble());
+            }
+        }
     }
     this->setFiatText(balanceFiatAmount, fiatCurrency);
 }

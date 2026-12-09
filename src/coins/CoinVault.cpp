@@ -48,6 +48,10 @@ namespace {
             const auto account = sol::Account::fromSeed(seed);
             return account ? sol::addressText(account->publicKey()) : QString();
         }
+        if (params.tron) {
+            const auto account = tron::Account::fromSeed(seed);
+            return account ? tron::addressText(account->address(0)) : QString();
+        }
         const auto account = HdAccount::fromSeed(seed, params);
         return account ? account->address(HdAccount::Receive, 0) : QString();
     }
@@ -71,7 +75,7 @@ namespace {
 
 const QList<const CoinParams *> &walletCoins() {
     static const QList<const CoinParams *> list{&coins::bitcoin(), &coins::litecoin(), &coins::dogecoin(), &coins::ethereum(),
-                                                &coins::solana()};
+                                                &coins::solana(), &coins::tronCoin()};
     return list;
 }
 
@@ -79,7 +83,8 @@ const CoinParams *coinOfTicker(const QString &ticker) {
     for (const CoinParams *params : walletCoins()) {
         if (params->ticker == ticker) return params;
     }
-    return eth::findAsset(ticker) ? &coins::ethereum() : nullptr;
+    const AssetInfo *asset = assetInfo(ticker);
+    return asset ? asset->coin : eth::findAsset(ticker) ? &coins::ethereum() : nullptr;
 }
 
 QString coinNames(const QList<const CoinParams *> &coins) {
@@ -223,9 +228,9 @@ bool CoinVault::load(const QByteArray &content, QString *error) {
             m_mainCoins << params->ticker;
         }
     }
-    // Ethereum assets shown ("tokens": ["USDT", "ETH.ARB", ...]), each added by the user.
+    // Assets shown ("tokens": ["USDT", "ETH.ARB", "USDT.TRX", ...]), each added by the user.
     m_tokens.clear();
-    for (const eth::Asset &asset : eth::allAssets()) {
+    for (const AssetInfo &asset : tabAssets()) {
         if (asset.id != coins::ethereum().ticker && obj.value("tokens").toArray().contains(asset.id)) m_tokens << asset.id;
     }
     // The main wallets' names, if renamed ("mainNames": {"BTC": ..., "LTC": ...}).
@@ -321,6 +326,21 @@ bool CoinVault::addEntry(const QString &id, const QString &name, bool mainSeed, 
         m_entries.append(entry);
         return true;
     }
+    if (params.tron) {
+        auto account = tron::Account::fromSeed(seed);
+        if (!account) {
+            if (error) *error = "Unable to derive keys";
+            return false;
+        }
+        auto *w = new TronWallet(std::move(*account), cache, this);
+        connect(w, &TronWallet::cacheChanged, this, &CoinVault::scheduleSave);
+        connect(w, &TronWallet::updated, this, &CoinVault::walletUpdated);
+        connect(w, &TronWallet::statusChanged, this, &CoinVault::walletUpdated);
+        Entry entry{id, name, mainSeed, &params};
+        entry.trx = w;
+        m_entries.append(entry);
+        return true;
+    }
     auto account = HdAccount::fromSeed(seed, params);
     if (!account) {
         if (error) *error = "Unable to derive keys";
@@ -340,6 +360,7 @@ void CoinVault::clearWallets() {
         delete e.eth;
         delete e.arb;
         delete e.sol;
+        delete e.trx;
     }
     m_entries.clear();
     m_mainCoins.clear();
@@ -458,16 +479,19 @@ CoinVault::CoinState CoinVault::tabState(const QString &ticker) const {
     if (!eth::assetSymbols().contains(ticker) || ticker == coins::ethereum().ticker) {
         return assetState(ticker);
     }
-    const CoinState state = coinState(coins::ethereum());
-    if (state != CoinState::Ready) {
-        return state;
+    // A token: on any of its networks, whichever coin holds it.
+    if (!enabledAssets(ticker).isEmpty()) {
+        return CoinState::Ready;
     }
-    return enabledAssets(ticker).isEmpty() ? CoinState::NotAdded : CoinState::Ready;
+    for (const AssetInfo *asset : assetsOfTab(ticker)) {
+        if (coinState(*asset->coin) == CoinState::Locked) return CoinState::Locked;
+    }
+    return CoinState::NotAdded;
 }
 
 QStringList CoinVault::enabledAssets(const QString &symbol) const {
     QStringList ids;
-    for (const eth::Asset *asset : eth::assetsOfSymbol(symbol)) {
+    for (const AssetInfo *asset : assetsOfTab(symbol)) {
         if (assetState(asset->id) == CoinState::Ready) ids << asset->id;
     }
     return ids;
@@ -486,6 +510,25 @@ bool CoinVault::setTokenEnabled(const QString &symbol, bool enabled, QString *er
     if (!m_session) {
         if (error) *error = "This wallet is locked";
         return false;
+    }
+    if (symbol == tronUsdtId) {
+        // USDT on Tron: the Tron wallets hold it, Ethereum is not involved.
+        if (enabled && !hasCoin(coins::tronCoin())) {
+            if (error) *error = "Add Tron first";
+            return false;
+        }
+        QStringList tokens = m_tokens;
+        tokens.removeAll(symbol);
+        if (enabled) tokens << symbol;
+        if (tokens == m_tokens) {
+            return true;
+        }
+        if (!rewrite([&tokens](QJsonObject &obj) { obj["tokens"] = QJsonArray::fromStringList(tokens); }, error)) {
+            return false;
+        }
+        m_tokens = tokens;
+        emit walletsChanged();
+        return true;
     }
     if (enabled && !hasCoin(coins::ethereum())) {
         if (error) *error = "Add Ethereum first";
@@ -507,6 +550,7 @@ bool CoinVault::setTokenEnabled(const QString &symbol, bool enabled, QString *er
         }
         if (on && asset.id != coins::ethereum().ticker) tokens << asset.id;
     }
+    if (m_tokens.contains(tronUsdtId)) tokens << tronUsdtId;   // not Ethereum's: kept as it is
     if (tokens == m_tokens) {
         return true;
     }
@@ -599,6 +643,40 @@ EthWallet *CoinVault::evmWallet(const QString &assetId) const {
     return nullptr;
 }
 
+TronWallet *CoinVault::tronWallet() const {
+    const QString id = selectedId(coins::tronCoin());
+    for (const Entry &e : m_entries) {
+        if (e.id == id && e.trx) return e.trx;
+    }
+    return nullptr;
+}
+
+eth::u128 CoinVault::selectedAssetBalance(const QString &assetId) const {
+    const AssetInfo *asset = assetInfo(assetId);
+    if (!asset) {
+        return 0;
+    }
+    if (asset->coin->tron) {
+        const TronWallet *w = tronWallet();
+        return w ? w->balance(asset->symbol) : 0;
+    }
+    const EthWallet *w = evmWallet(assetId);
+    return w ? w->balance(asset->symbol) : 0;
+}
+
+eth::u128 CoinVault::assetBalance(const QString &assetId) const {
+    const AssetInfo *asset = assetInfo(assetId);
+    if ((asset && asset->coin->tron) || assetId == coins::tronCoin().ticker) {
+        const QString symbol = asset ? asset->symbol : assetId;   // "USDT", or "TRX" itself
+        eth::u128 total = 0;
+        for (const Entry &e : m_entries) {
+            if (e.trx) total += e.trx->balance(symbol);
+        }
+        return total;
+    }
+    return ethereumBalance(assetId);
+}
+
 eth::u128 CoinVault::ethereumBalance(const QString &assetId) const {
     const eth::Asset *asset = eth::findAsset(assetId);
     eth::u128 total = 0;
@@ -616,7 +694,8 @@ bool CoinVault::arbitrumEnabled() const {
 }
 
 QString CoinVault::Entry::firstAddress() const {
-    return eth ? eth->addressText() : sol ? sol->addressText() : wallet ? wallet->firstAddress() : QString();
+    return eth ? eth->addressText() : sol ? sol->addressText() : trx ? trx->addressText()
+               : wallet ? wallet->firstAddress() : QString();
 }
 
 QString CoinVault::selectedId(const CoinParams &params) const {
@@ -812,12 +891,19 @@ bool CoinVault::removeWallet(const QString &id, QString *error) {
     const bool mainSeed = it->mainSeed;
     QStringList mainCoins = m_mainCoins;
     mainCoins.removeAll(params.ticker);
-    // The last Ethereum wallet: its tokens go with it.
+    // The last Ethereum (or Tron) wallet: its tokens go with it, the other coin's stay.
     const bool lastOfCoin = wallets(params).size() == 1;
-    const bool dropTokens = params.ethereum && lastOfCoin;
+    QStringList keptTokens = m_tokens;
+    if (lastOfCoin && (params.ethereum || params.tron)) {
+        keptTokens.removeIf([&params](const QString &id) {
+            const AssetInfo *asset = assetInfo(id);
+            return !asset || asset->coin == &params;
+        });
+    }
+    const bool dropTokens = keptTokens != m_tokens;
     const bool written = rewrite([&](QJsonObject &obj) {
         if (dropTokens) {
-            obj["tokens"] = QJsonArray();
+            obj["tokens"] = QJsonArray::fromStringList(keptTokens);
         }
         if (mainSeed) {
             obj["mainCoins"] = tickers(mainCoins);
@@ -835,14 +921,18 @@ bool CoinVault::removeWallet(const QString &id, QString *error) {
     if (!written) {
         return false;
     }
+    // Every part of it: a removed wallet must not keep asking the network.
     delete it->wallet;
     delete it->eth;
+    delete it->arb;
+    delete it->sol;
+    delete it->trx;
     m_entries.erase(it);
     if (mainSeed) {
         m_mainCoins = mainCoins;
     }
     if (dropTokens) {
-        m_tokens.clear();
+        m_tokens = keptTokens;
     }
     if (m_selected.value(params.ticker) == id) {
         const auto rest = wallets(params);
@@ -950,6 +1040,10 @@ void CoinVault::applyNetworkSettings() {
             e.sol->setCustomNode(conf()->get(Config::solanaNode).toString());
             e.sol->isRunning() ? e.sol->refresh() : e.sol->start();
         }
+        if (e.trx) {
+            e.trx->setCustomNode(conf()->get(Config::tronNode).toString());
+            e.trx->isRunning() ? e.trx->refresh() : e.trx->start();
+        }
     }
 }
 
@@ -968,7 +1062,7 @@ void CoinVault::save() {
         QJsonObject caches;
         QHash<QString, QJsonObject> extraCaches;
         for (const Entry &e : m_entries) {
-            QJsonObject cache = e.eth ? e.eth->cache() : e.sol ? e.sol->cache() : e.wallet->cache();
+            QJsonObject cache = e.eth ? e.eth->cache() : e.sol ? e.sol->cache() : e.trx ? e.trx->cache() : e.wallet->cache();
             if (e.arb) cache["arbitrum"] = e.arb->cache();
             if (e.mainSeed) {
                 caches[e.params->ticker] = cache;

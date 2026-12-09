@@ -59,20 +59,48 @@ namespace {
         return asset && entry.eth ? entry.on(*asset->network) : nullptr;
     }
 
-    // An asset on the networks shown ("USDT": USDT and USDT.ARB), in one
-    // wallet: the total, then each network when there are several.
+    QString tronText(const TronWallet *trx) {
+        return QString("%1 TRX").arg(eth::formatAmount(trx->balance(), tron::trxDecimals));
+    }
+
+    // An asset of the tabs in `entry` if its coin holds it, otherwise in the
+    // selected wallet of the coin that does (USDT on Tron next to Ethereum's).
+    eth::u128 amountIn(CoinVault *vault, const CoinVault::Entry &entry, const QString &id) {
+        const AssetInfo *asset = assetInfo(id);
+        if (!asset) {
+            return 0;
+        }
+        if (asset->coin->tron) {
+            const TronWallet *w = entry.trx ? entry.trx : vault->tronWallet();
+            return w ? w->balance(asset->symbol) : 0;
+        }
+        const EthWallet *w = entry.eth ? walletOf(entry, id) : vault->evmWallet(id);
+        return w ? w->balance(asset->symbol) : 0;
+    }
+
+    bool synchronizing(CoinVault *vault, const CoinVault::Entry &entry, const QString &id) {
+        const AssetInfo *asset = assetInfo(id);
+        if (asset && asset->coin->tron) {
+            const TronWallet *w = entry.trx ? entry.trx : vault->tronWallet();
+            return w && w->status() != TronWallet::Status::Synchronized;
+        }
+        const EthWallet *w = entry.eth ? walletOf(entry, id) : vault->evmWallet(id);
+        return w && w->status() != EthWallet::Status::Synchronized;
+    }
+
+    // An asset on the networks shown ("USDT": USDT, USDT.ARB, USDT.TRX), in
+    // one wallet: the total, then each network when there are several.
     QString groupText(CoinVault *vault, const CoinVault::Entry &entry, const QString &symbol, bool detail) {
         const QStringList ids = vault->enabledAssets(symbol);
         eth::u128 total = 0;
         int decimals = 0;
         QStringList parts;
         for (const QString &id : ids) {
-            const eth::Asset *asset = eth::findAsset(id);
-            const EthWallet *wallet = walletOf(entry, id);
-            const eth::u128 amount = wallet ? wallet->balance(symbol) : 0;
+            const AssetInfo *asset = assetInfo(id);
+            const eth::u128 amount = amountIn(vault, entry, id);
             total += amount;
             decimals = asset->decimals;
-            parts << QString("%1 on %2").arg(eth::formatAmount(amount, asset->decimals), asset->network->name);
+            parts << QString("%1 on %2").arg(eth::formatAmount(amount, asset->decimals), asset->network);
         }
         QString text = QString("%1 %2").arg(eth::formatAmount(total, decimals), symbol);
         if (detail && ids.size() > 1) {
@@ -85,6 +113,7 @@ namespace {
     QString entryText(const CoinVault::Entry &entry, const CoinParams &params, const QString &asset = "ETH") {
         return entry.eth ? ethereumText(walletOf(entry, asset), asset)
                : entry.sol ? solanaText(entry.sol)
+               : entry.trx ? tronText(entry.trx)
                            : QString("%1 %2").arg(swap::amount::fromAtomic(entry.wallet->balance().total(), params.decimals), params.ticker);
     }
 }
@@ -100,26 +129,25 @@ void CoinWalletBar::updateBalances() {
         const int i = m_group->id(b);
         if (i >= 0 && i < entries.size()) {
             // The name only: the selected wallet's balance is on the right.
-            b->setToolTip(!m_groupSymbol.isEmpty() && entries.at(i).eth ? groupText(m_vault, entries.at(i), m_groupSymbol, true)
-                                                                         : entryText(entries.at(i), m_params, m_asset));
+            b->setToolTip(!m_groupSymbol.isEmpty() && (entries.at(i).eth || entries.at(i).trx)
+                          ? groupText(m_vault, entries.at(i), m_groupSymbol, true) : entryText(entries.at(i), m_params, m_asset));
         }
     }
-    if (m_params.ethereum && !m_groupSymbol.isEmpty()) {
+    if ((m_params.ethereum || m_params.tron) && !m_groupSymbol.isEmpty()) {
         QString text;
-        bool synchronizing = false;
+        bool syncing = false;
         const QString selected = m_vault->selectedId(m_params);
         for (const auto &entry : entries) {
-            if (entry.id != selected || !entry.eth) continue;
+            if (entry.id != selected || !(entry.eth || entry.trx)) continue;
             text = QString("Balance: <b>%1</b>").arg(groupText(m_vault, entry, m_groupSymbol, false));
             const QString all = groupText(m_vault, entry, m_groupSymbol, true);
             const QString total = groupText(m_vault, entry, m_groupSymbol, false);
             if (all != total) text += all.mid(total.size());   // " (3 on Ethereum · 2 on Arbitrum)"
             for (const QString &id : m_vault->enabledAssets(m_groupSymbol)) {
-                const EthWallet *wallet = walletOf(entry, id);
-                synchronizing = synchronizing || (wallet && wallet->status() != EthWallet::Status::Synchronized);
+                syncing = syncing || synchronizing(m_vault, entry, id);
             }
         }
-        if (synchronizing) {
+        if (syncing) {
             text += " · <span style=\"color: gray;\">Synchronizing…</span>";
         }
         m_balance->setText(text);
@@ -129,6 +157,18 @@ void CoinWalletBar::updateBalances() {
         const EthWallet *eth = m_vault->evmWallet(m_asset);
         QString text = eth ? QString("Balance: <b>%1</b>").arg(ethereumText(eth, m_asset)) : QString();
         if (eth && eth->status() != EthWallet::Status::Synchronized) {
+            text += " · <span style=\"color: gray;\">Synchronizing…</span>";
+        }
+        m_balance->setText(text);
+        return;
+    }
+    if (m_params.tron) {
+        const TronWallet *trx = m_vault->tronWallet();
+        QString text = trx ? QString("Balance: <b>%1</b>").arg(tronText(trx)) : QString();
+        if (trx && !trx->controlled()) {
+            text += " · <span style=\"color: #c0392b;\">controlled by other keys</span>";
+        }
+        if (trx && trx->status() != TronWallet::Status::Synchronized) {
             text += " · <span style=\"color: gray;\">Synchronizing…</span>";
         }
         m_balance->setText(text);
@@ -222,8 +262,8 @@ void CoinWalletBar::rebuild() {
         button->setCheckable(true);
         button->setChecked(entry.id == selected);
         button->setAutoDefault(false);
-        button->setToolTip(!m_groupSymbol.isEmpty() && entry.eth ? groupText(m_vault, entry, m_groupSymbol, true)
-                                                                 : entryText(entry, m_params, m_asset));
+        button->setToolTip(!m_groupSymbol.isEmpty() && (entry.eth || entry.trx) ? groupText(m_vault, entry, m_groupSymbol, true)
+                                                                                : entryText(entry, m_params, m_asset));
         m_group->addButton(button, i);
         m_layout->addWidget(button);
         const QString id = entry.id;
@@ -237,14 +277,15 @@ void CoinWalletBar::rebuild() {
             menu.addAction("Copy address", [this, id] {
                 for (const auto &e : m_vault->wallets(m_params)) {
                     if (e.id != id) continue;
-                    const QString address = e.eth ? e.eth->addressText() : e.sol ? e.sol->addressText() : e.wallet->receiveAddress();
+                    const QString address = e.eth ? e.eth->addressText() : e.sol ? e.sol->addressText()
+                                            : e.trx ? e.trx->addressText() : e.wallet->receiveAddress();
                     if (!address.isEmpty()) Utils::copyToClipboard(address);
                 }
             });
             menu.addSeparator();
             menu.addAction("Rename…", [this, id, name] { rename(id, name); });
             menu.addAction("Show seed…", [this, id, mainSeed] { showCoinSeed(m_vault, this, mainSeed ? QString() : id); });
-            if (m_params.ethereum && !m_groupSymbol.isEmpty() && m_groupSymbol != "ETH") {
+            if ((m_params.ethereum || m_params.tron) && !m_groupSymbol.isEmpty() && m_groupSymbol != "ETH") {
                 // A token tab: hides it on every network, the Ethereum wallet stays.
                 menu.addAction(QString("Remove %1 from Biscuit…").arg(m_groupSymbol), [this] {
                     confirmRemoveAssets(m_vault, m_vault->enabledAssets(m_groupSymbol), this);
@@ -321,6 +362,15 @@ void CoinWalletBar::confirmRemove(const QString &id, const QString &name, bool m
                 balance = held.join(", ");
             } else if (entry.sol) {
                 holdsCoins = entry.sol->balance() > 0;
+            } else if (entry.trx) {
+                QStringList held;
+                for (const QString asset : {"TRX", "USDT"}) {
+                    if (entry.trx->balance(asset) > 0) {
+                        held << QString("%1 %2").arg(eth::formatAmount(entry.trx->balance(asset), TronWallet::decimals(asset)), asset);
+                    }
+                }
+                holdsCoins = !held.isEmpty();
+                balance = held.join(", ");
             } else {
                 holdsCoins = entry.wallet->balance().total() > 0;
             }

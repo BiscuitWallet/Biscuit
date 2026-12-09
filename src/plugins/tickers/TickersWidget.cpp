@@ -92,8 +92,9 @@ void TickersWidget::updateVisibility() {
     }
     const auto *vault = biscuit::coins::CoinVault::forWallet(m_wallet);
     QStringList missing;
-    for (const QString &ticker : biscuit::coins::addableTickers()) {
-        if (vault->assetState(ticker) == biscuit::coins::CoinVault::CoinState::NotAdded) {
+    // By tab: USDT is there if it is on any network.
+    for (const QString &ticker : biscuit::coins::addableTabs()) {
+        if (vault->tabState(ticker) == biscuit::coins::CoinVault::CoinState::NotAdded) {
             missing << ticker;
         }
     }

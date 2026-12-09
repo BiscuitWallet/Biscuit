@@ -91,6 +91,7 @@ static const QHash<Config::ConfigKey, ConfigDirective> configStrings = {
         {Config::arbitrumNode, {QS("arbitrumNode"), ""}},
         {Config::arbitrumBlockscout, {QS("arbitrumBlockscout"), ""}},
         {Config::solanaNode, {QS("solanaNode"), ""}},
+        {Config::tronNode, {QS("tronNode"), ""}},
         {Config::offlineMode, {QS("offlineMode"), false}},
 
         // Transactions
@@ -124,7 +125,7 @@ static const QHash<Config::ConfigKey, ConfigDirective> configStrings = {
         {Config::cameraExposureTime, {QS("cameraExposureTime"), 10}},
 
         {Config::fiatSymbols, {QS("fiatSymbols"), QStringList{"USD", "EUR", "GBP", "CAD", "AUD", "RUB"}}},
-        {Config::cryptoSymbols, {QS("cryptoSymbols"), QStringList{"BTC", "ETH", "LTC", "XMR", "USDT", "USDC", "SOL", "DOGE", "ZEC"}}},
+        {Config::cryptoSymbols, {QS("cryptoSymbols"), QStringList{"BTC", "ETH", "LTC", "XMR", "USDT", "USDC", "SOL", "TRX", "DOGE", "ZEC"}}},
 
         // Tor
         {Config::proxy, {QS("proxy"), Config::Proxy::None}}, // Biscuit: Tor is opt-in
@@ -142,7 +143,7 @@ static const QHash<Config::ConfigKey, ConfigDirective> configStrings = {
         {Config::restartRequired, {QS("restartRequired"), false}},
 
         // Biscuit: each coin's price, shown once that coin is added to the wallet.
-        {Config::tickers, {QS("tickers"), QStringList{"XMR", "BTC", "LTC", "ETH", "USDT", "USDC", "SOL", "DOGE"}}},
+        {Config::tickers, {QS("tickers"), QStringList{"XMR", "BTC", "LTC", "ETH", "USDT", "USDC", "SOL", "TRX", "DOGE"}}},
         {Config::tickersShowFiatBalance, {QS("tickersShowFiatBalance"), true}},
 
         // Biscuit: swaps

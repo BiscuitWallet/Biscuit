@@ -52,6 +52,8 @@ namespace {
     QIcon coinIcon(const QString &ticker) {
         if (ticker == "XMR") return PixelIcons::icon("monero");
         if (ticker == "SOL") return PixelIcons::icon("solana");
+        if (ticker == "TRX") return PixelIcons::icon("tron");
+        if (ticker == biscuit::coins::tronUsdtId) return PixelIcons::icon("tether");
         if (biscuit::coins::eth::findAsset(ticker)) return biscuit::coins::ethereumAssetIcon(ticker);
         return icons()->icon(ticker == "BTC" ? "bitcoin.png" : ticker == "DOGE" ? "dogecoin.png" : "litecoin.png");
     }
@@ -168,6 +170,16 @@ void HomeWidget::updateRecent() {
                 all.append({e.time, "SOL",
                             QString("%1%2 SOL").arg(e.incoming ? "+" : "-", biscuit::coins::sol::formatAmount(e.amount)),
                             e.failed ? QString("Failed") : e.slot == 0 ? QString("Pending") : QString("Confirmed")});
+            }
+        }
+        for (const auto &entry : vault->wallets(biscuit::coins::tronCoin())) {
+            for (const auto &e : entry.trx->history()) {
+                const QString id = e.asset == "TRX" ? QString("TRX") : biscuit::coins::tronUsdtId;
+                all.append({e.time, id,
+                            QString("%1%2 %3").arg(e.incoming ? "+" : "-",
+                                                   biscuit::coins::eth::formatAmount(e.amount, biscuit::coins::TronWallet::decimals(e.asset)),
+                                                   biscuit::coins::assetDisplayName(id)),
+                            e.failed ? QString("Failed") : e.block == 0 ? QString("Pending") : QString("Confirmed")});
             }
         }
     }

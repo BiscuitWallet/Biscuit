@@ -762,7 +762,7 @@ void MainWindow::onBalanceUpdated(quint64 balance, quint64 spendable) {
     if (vault->isUnlocked()) {
         // All the wallets of a coin together.
         for (const auto *params : biscuit::coins::walletCoins()) {
-            if (params->ethereum || params->solana) {
+            if (params->ethereum || params->solana || params->tron) {
                 continue;   // below
             }
             quint64 total = 0;
@@ -788,6 +788,19 @@ void MainWindow::onBalanceUpdated(quint64 balance, quint64 spendable) {
             const QString text = biscuit::coins::sol::formatAmount(lamports);
             parts << QString("%1 SOL").arg(text);
             addValue("SOL", text.toDouble());
+        }
+        // Tron: TRX, and USDT on Tron if added or received.
+        if (vault->hasCoin(biscuit::coins::tronCoin())) {
+            for (const QString &id : {biscuit::coins::tronCoin().ticker, biscuit::coins::tronUsdtId}) {
+                const auto *info = biscuit::coins::assetInfo(id);
+                const auto amount = vault->assetBalance(id);
+                const QString symbol = info ? info->symbol : id;
+                if (amount > 0) {
+                    const QString text = biscuit::coins::eth::formatAmount(amount, info ? info->decimals : biscuit::coins::tron::trxDecimals);
+                    parts << QString("%1 %2").arg(text, biscuit::coins::assetDisplayName(id));
+                    addValue(symbol, text.toDouble());
+                }
+            }
         }
     }
 
@@ -972,6 +985,11 @@ void MainWindow::updateCoinsSyncStatus() {
                 if (const auto *sol = vault->solana()) {
                     disconnected = sol->status() == biscuit::coins::SolWallet::Status::Disconnected;
                     synchronizing = sol->status() == biscuit::coins::SolWallet::Status::Connecting;
+                }
+            } else if (params->tron) {
+                if (const auto *trx = vault->tronWallet()) {
+                    disconnected = trx->status() == biscuit::coins::TronWallet::Status::Disconnected;
+                    synchronizing = trx->status() == biscuit::coins::TronWallet::Status::Connecting;
                 }
             } else {
                 for (const auto &entry : vault->wallets(*params)) {

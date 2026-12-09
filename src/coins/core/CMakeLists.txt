@@ -19,6 +19,7 @@ add_library(biscuit_coins_core STATIC
         EthApi.cpp
         Sol.cpp
         SolApi.cpp
+        Assets.cpp
         Tron.cpp
         TronApi.cpp
         Keccak.c

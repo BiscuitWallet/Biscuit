@@ -43,6 +43,7 @@ namespace {
         }
         if (const eth::Asset *asset = eth::findAsset(ticker)) return QString("%1/tx/%2").arg(asset->network->blockscout, txid);
         if (ticker == QLatin1String("SOL")) return QString("%1/tx/%2").arg(sol::explorer, txid);
+        if (ticker == tronCoin().ticker || ticker == tronUsdtId) return QString("%1/#/transaction/%2").arg(tron::explorer, txid);
         return QString("https://xmrchain.net/tx/%1").arg(txid);
     }
 
@@ -103,9 +104,15 @@ CoinHistorySwitcher::CoinHistorySwitcher(Wallet *wallet, QWidget *moneroPage, QW
         auto *page = new QWidget(m_pages);
         auto *pageLayout = new QVBoxLayout(page);
         pageLayout->setContentsMargins(0, 0, 0, 0);
-        auto *bar = new CoinWalletBar(m_vault, ethereum(), page);
-        bar->setAssetGroup(symbol);
-        pageLayout->addWidget(bar);
+        QList<const CoinParams *> coins;
+        for (const AssetInfo *asset : assetsOfTab(symbol)) {
+            if (coins.contains(asset->coin)) continue;
+            coins << asset->coin;
+            auto *bar = new CoinWalletBar(m_vault, *asset->coin, page);
+            bar->setAssetGroup(symbol);
+            pageLayout->addWidget(bar);
+            m_tabBars.append({symbol, asset->coin, bar});
+        }
         pageLayout->addWidget(tree);
         m_pages->addWidget(page);
     }
@@ -117,6 +124,16 @@ CoinHistorySwitcher::CoinHistorySwitcher(Wallet *wallet, QWidget *moneroPage, QW
         pageLayout->setContentsMargins(0, 0, 0, 0);
         pageLayout->addWidget(new CoinWalletBar(m_vault, solana(), page));
         pageLayout->addWidget(m_sol);
+        m_pages->addWidget(page);
+    }
+    // Tron: TRX here, USDT on Tron in the USDT tab.
+    m_trx = makeTree(false);
+    {
+        auto *page = new QWidget(m_pages);
+        auto *pageLayout = new QVBoxLayout(page);
+        pageLayout->setContentsMargins(0, 0, 0, 0);
+        pageLayout->addWidget(new CoinWalletBar(m_vault, tronCoin(), page));
+        pageLayout->addWidget(m_trx);
         m_pages->addWidget(page);
     }
     layout->addWidget(m_pages);
@@ -311,8 +328,54 @@ void CoinHistorySwitcher::fillSolanaTree() {
     }
 }
 
+void CoinHistorySwitcher::fillTronTrees() {
+    if (!m_vault->isUnlocked()) {
+        return;
+    }
+    const QString selectedId = m_vault->selectedId(tronCoin());
+    for (const auto &entry : m_vault->wallets(tronCoin())) {
+        for (const tron::HistoryEntry &e : entry.trx->history()) {
+            const bool token = e.asset != tronCoin().ticker;
+            const QString id = token ? tronUsdtId : tronCoin().ticker;
+            // USDT not added, but received: still money, still shown.
+            const bool shown = !token || m_vault->assetState(id) == CoinVault::CoinState::Ready || e.amount > 0;
+            QTreeWidget *page = token ? m_ethTrees.value(e.asset) : m_trx;
+            if (!page || !shown) {
+                continue;
+            }
+            const QString amount = QString("%1%2 %3").arg(e.incoming ? "+" : "-",
+                                                          eth::formatAmount(e.amount, TronWallet::decimals(e.asset)), e.asset);
+            const QString status = e.failed ? QString("Failed") : e.block == 0 ? QString("Pending") : QString("Confirmed");
+            for (QTreeWidget *t : {page, m_all}) {
+                if (t == page && entry.id != selectedId) {
+                    continue;
+                }
+                auto *item = new DateItem(t);
+                item->setText(ColDate, e.time.isValid() ? e.time.toLocalTime().toString("yyyy-MM-dd HH:mm") : QString());
+                item->setData(ColDate, SortRole, e.time.isValid() ? e.time.toSecsSinceEpoch() : std::numeric_limits<qint64>::max());
+                item->setData(ColDate, TickerRole, id);
+                item->setIcon(ColCoin, ethereumAssetIcon(id));
+                item->setText(ColCoin, token ? assetDisplayName(id) : QString("TRX"));
+                item->setText(ColWallet, entry.name);
+                item->setText(ColAmount, amount);
+                item->setTextAlignment(ColAmount, Qt::AlignRight | Qt::AlignVCenter);
+                if (!e.incoming && e.fee > 0) {
+                    const QString fee = eth::formatAmount(e.fee, tron::trxDecimals);
+                    item->setToolTip(ColAmount, QString("Network fee: %1 TRX burned%2").arg(fee, fiatValue("TRX", fee)));
+                }
+                if (!e.counterparty.isEmpty()) {
+                    item->setToolTip(ColTx, QString("%1 %2").arg(e.incoming ? "From" : "To", tron::addressText(e.counterparty)));
+                }
+                item->setText(ColStatus, status);
+                item->setText(ColTx, QString::fromLatin1(e.txid.toHex()));
+                item->setData(ColDate, WalletIdRole, entry.id);
+            }
+        }
+    }
+}
+
 void CoinHistorySwitcher::refresh() {
-    QList<QTreeWidget *> trees{m_all, m_sol};
+    QList<QTreeWidget *> trees{m_all, m_sol, m_trx};
     trees << m_coinTrees.values();
     trees << m_ethTrees.values();
     for (QTreeWidget *t : trees) {
@@ -347,9 +410,21 @@ void CoinHistorySwitcher::refresh() {
         it.value()->setColumnHidden(ColCoin, !m_vault->isUnlocked() || m_vault->enabledAssets(it.key()).size() < 2);
     }
     fillSolanaTree();
+    fillTronTrees();
+    // A token's tab: the wallet row of each coin whose network is added.
+    for (const auto &tabBar : m_tabBars) {
+        const CoinParams *coin = std::get<1>(tabBar);
+        CoinWalletBar *bar = std::get<2>(tabBar);
+        const QStringList ids = m_vault->isUnlocked() ? m_vault->enabledAssets(std::get<0>(tabBar)) : QStringList();
+        const bool used = std::any_of(ids.begin(), ids.end(), [coin](const QString &id) {
+            const AssetInfo *a = assetInfo(id);
+            return a && a->coin == coin;
+        });
+        bar->setActive(used || (ids.isEmpty() && coin == &ethereum()));
+    }
     m_all->setColumnHidden(ColWallet, !(m_vault->isUnlocked()
-                                        && (severalWallets
-                                            || m_vault->wallets(ethereum()).size() > 1 || m_vault->wallets(solana()).size() > 1)));
+                                        && (severalWallets || m_vault->wallets(ethereum()).size() > 1
+                                            || m_vault->wallets(solana()).size() > 1 || m_vault->wallets(tronCoin()).size() > 1)));
 
     for (QTreeWidget *t : trees) {
         t->setSortingEnabled(true);

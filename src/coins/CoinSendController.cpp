@@ -61,6 +61,10 @@ std::optional<CoinDestination> detectCoinDestination(const QString &text) {
     if (eth::parseAddress(trimmed)) {
         return CoinDestination{&ethereum(), trimmed, {}};
     }
+    // Tron: T… (base58check, version byte 0x41: never a Bitcoin-like address).
+    if (tron::parseAddress(trimmed)) {
+        return CoinDestination{&tronCoin(), trimmed, {}};
+    }
     // Solana Pay: solana:<address>?amount=<decimal>. A token request
     // ("spl-token") is not for SOL: not taken.
     if (trimmed.startsWith("solana:", Qt::CaseInsensitive)) {
@@ -456,6 +460,76 @@ void CoinSendController::sendSolana(QWidget *parent, const QString &address, con
             }
             Utils::showInfo(guard, "Transaction sent", QString("Transaction ID: %1").arg(signature));
             emit sent(signature);
+        });
+    });
+}
+
+void CoinSendController::sendTron(QWidget *parent, const QString &asset, const QString &address, const QString &amountText) {
+    if (!ensureReady(parent, tronCoin())) {
+        return;
+    }
+    TronWallet *trx = m_vault->tronWallet();
+    if (!trx || trx->status() != TronWallet::Status::Synchronized) {
+        Utils::showError(parent, "Not synchronized", "Wait until Tron is synchronized, then try again.");
+        return;
+    }
+    QString text = amountText.trimmed();
+    text.replace(',', '.');
+
+    QPointer<QWidget> guard(parent);
+    QPointer<TronWallet> wallet(trx);
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    trx->planSend(asset, address, text, [this, guard, wallet](std::optional<TronWallet::Plan> plan, const QString &error) {
+        QApplication::restoreOverrideCursor();
+        if (!guard || !wallet) {
+            return;
+        }
+        if (!plan) {
+            Utils::showError(guard, "Unable to send", error);
+            return;
+        }
+        const bool token = plan->asset != "TRX";
+        const QString amountValue = eth::formatAmount(plan->amount, TronWallet::decimals(plan->asset));
+        const QString feeValue = eth::formatAmount(plan->fee, tron::trxDecimals);
+
+        // Explicit confirmation: nothing is signed or sent before this.
+        QMessageBox box(guard);
+        box.setWindowTitle(QString("Send %1").arg(token ? "USDT on Tron" : "TRX"));
+        box.setIcon(QMessageBox::Question);
+        box.setText(QString("Send %1 %2?").arg(amountValue + fiatValue(plan->asset, amountValue), plan->asset));
+        box.setTextInteractionFlags(Qt::TextSelectableByMouse);
+        QString details = m_vault->wallets(tronCoin()).size() > 1
+                          ? QString("From: Tron wallet \"%1\"\n").arg(m_vault->selectedName(tronCoin())) : QString();
+        details += QString("To: %1\n").arg(tron::addressText(plan->recipient));
+        details += token ? "Network: Tron (TRC-20)\n" : "Network: Tron\n";
+        details += QString("Network fee: %1 TRX%2 burned\n").arg(feeValue, fiatValue("TRX", feeValue));
+        if (token) {
+            const QString limit = eth::formatAmount(plan->feeLimit, tron::trxDecimals);
+            details += QString("At most: %1 TRX if the token contract asks for more energy\n").arg(limit);
+        } else {
+            const QString total = eth::formatAmount(plan->amount + tron::u128(plan->fee), tron::trxDecimals);
+            details += QString("Total: %1 TRX%2\n").arg(total, fiatValue("TRX", total));
+        }
+        if (plan->newRecipient) {
+            box.setIcon(QMessageBox::Warning);
+            details = QString(token ? "This address was never used on Tron. Check it before sending: USDT sent to a wrong "
+                                      "address cannot be recovered.\n\n"
+                                    : "This address was never used on Tron: the first TRX sent to it opens it, which "
+                                      "costs 1 TRX more (included in the fee).\n\n") + details;
+        }
+        box.setInformativeText(details.trimmed());
+        box.setStandardButtons(QMessageBox::Yes | QMessageBox::Cancel);
+        box.setDefaultButton(QMessageBox::Cancel);
+        if (box.exec() != QMessageBox::Yes || !wallet) {
+            return;
+        }
+        wallet->broadcast(*plan, [this, guard](const QString &txid, const QString &error) {
+            if (!error.isEmpty()) {
+                Utils::showError(guard, "Transaction not sent", error);
+                return;
+            }
+            Utils::showInfo(guard, "Transaction sent", QString("Transaction ID: %1").arg(txid));
+            emit sent(txid);
         });
     });
 }

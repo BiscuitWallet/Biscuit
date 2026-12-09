@@ -26,6 +26,11 @@ const CoinParams &solana() {
     return p;
 }
 
+const CoinParams &tronCoin() {
+    static const CoinParams p{"TRX", "Tron", {}, 195, 6, 0, {}, false, false, true};
+    return p;
+}
+
 const CoinParams &dogecoin() {
     // Dogecoin Core 1.14.6+: 0.01 DOGE/kB recommended minimum fee (1,000
     // koinu/B) and 0.01 DOGE dust limit.

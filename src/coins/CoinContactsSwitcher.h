@@ -47,6 +47,8 @@ private:
     QLabel *m_ethStatus;
     QTreeWidget *m_sol;
     QLabel *m_solStatus;
+    QTreeWidget *m_trx;
+    QLabel *m_trxStatus;
 };
 
 }

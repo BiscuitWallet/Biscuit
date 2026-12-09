@@ -3,6 +3,8 @@
 
 #include "CoinReceiveSwitcher.h"
 
+#include <algorithm>
+
 #include <QCheckBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -46,6 +48,7 @@ CoinReceiveSwitcher::CoinReceiveSwitcher(Wallet *wallet, QWidget *moneroPage, QW
         m_pages->addWidget(assetPage(symbol));   // same order as the tabs
     }
     m_pages->addWidget(accountPage(solana(), solana().ticker, true));
+    m_pages->addWidget(accountPage(tronCoin(), tronCoin().ticker, true));
     layout->addWidget(m_pages);
 
     connect(m_coin, &CoinPicker::currentIndexChanged, m_pages, &QStackedWidget::setCurrentIndex);
@@ -151,20 +154,34 @@ QWidget *CoinReceiveSwitcher::assetPage(const QString &symbol) {
     auto *layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(16);
-    auto *bar = new CoinWalletBar(m_vault, ethereum(), page);
-    bar->setAssetGroup(symbol);
-    layout->addWidget(bar);
+    // One wallet row per coin that holds it (Ethereum; Tron for USDT), the
+    // one of the network shown: its wallet buttons pick the address below.
+    QList<QPair<const CoinParams *, CoinWalletBar *>> bars;
+    for (const AssetInfo *asset : assetsOfTab(symbol)) {
+        if (std::any_of(bars.begin(), bars.end(), [asset](const auto &b) { return b.first == asset->coin; })) {
+            continue;
+        }
+        auto *bar = new CoinWalletBar(m_vault, *asset->coin, page);
+        bar->setAssetGroup(symbol);
+        layout->addWidget(bar);
+        bars.append({asset->coin, bar});
+    }
     auto *network = new NetworkPicker(m_vault, page);
     network->setSymbol(symbol);
     layout->addWidget(network);
     auto *networks = new QStackedWidget(page);
     QStringList ids;
-    for (const eth::Asset *asset : eth::assetsOfSymbol(symbol)) {
-        networks->addWidget(accountPage(ethereum(), asset->id, false));
+    for (const AssetInfo *asset : assetsOfTab(symbol)) {
+        networks->addWidget(accountPage(*asset->coin, asset->id, false));
         ids << asset->id;
     }
     // Locked: the first page, which asks for the password.
-    auto show = [networks, ids](const QString &id) { networks->setCurrentIndex(qMax(0, int(ids.indexOf(id)))); };
+    auto show = [networks, ids, bars](const QString &id) {
+        networks->setCurrentIndex(qMax(0, int(ids.indexOf(id))));
+        const AssetInfo *asset = assetInfo(id);
+        const CoinParams *coin = asset ? asset->coin : bars.first().first;
+        for (const auto &[params, bar] : bars) bar->setActive(params == coin);
+    };
     connect(network, &NetworkPicker::currentAssetChanged, networks, show);
     show(network->currentAsset());
     layout->addWidget(networks);
@@ -210,23 +227,28 @@ QWidget *CoinReceiveSwitcher::accountPage(const CoinParams &params, const QStrin
     const bool arbitrum = info && info->network == &eth::arbitrumOne();
     const QString symbol = info ? info->symbol : asset;
     QString hintText;
-    if (params.solana) {
+    if (params.tron && asset == tronUsdtId) {
+        hintText = "Receive USDT on the Tron network only (TRC-20): when withdrawing from an exchange, choose TRC-20. "
+                   "Receiving costs nothing; sending it later burns about 13 TRX, paid from this same address.";
+    } else if (params.tron) {
+        hintText = "Receive TRX on the Tron network. The same address also receives USDT on Tron (TRC-20). "
+                   "TRX pays the network fees of USDT on Tron.";
+    } else if (params.solana) {
         hintText = QString("Receive SOL on the Solana network. The first payment to a new address must be at least %1 SOL "
                            "(Solana's minimum for an address that is not empty).").arg(sol::formatAmount(sol::rentExemptMinimum));
     } else if (asset == "ETH") {
         hintText = "Receive ETH on the Ethereum network. The same address also receives USDT and USDC (ERC-20).";
     } else if (!arbitrum) {
-        hintText = QString("Receive %1 on the Ethereum network only (ERC-20). %1 sent on another network, such as Tron "
-                           "or BNB Chain, is lost. Sending it later costs a small network fee in ETH, paid from this "
-                           "same address.").arg(symbol);
+        hintText = QString("Receive %1 on the Ethereum network only (ERC-20): when withdrawing from an exchange, choose "
+                           "ERC-20. Sending it later costs a small network fee in ETH, paid from this same address.").arg(symbol);
     } else if (symbol == "ETH") {
         hintText = "Receive ETH on the Arbitrum One network: when withdrawing from an exchange, choose that network. "
                    "It pays the network fees of USDT and USDC on Arbitrum. ETH sent on Ethereum shows in your "
                    "Ethereum balance instead.";
     } else {
         hintText = QString("Receive %1 on the Arbitrum One network only: when withdrawing from an exchange, choose that "
-                           "network. %1 sent on Tron is lost. Sending it later costs a fraction of a cent in ETH on "
-                           "Arbitrum, paid from this same address.").arg(symbol);
+                           "network. Sending it later costs a fraction of a cent in ETH on Arbitrum, paid from this "
+                           "same address.").arg(symbol);
     }
     auto *hint = new QLabel(hintText, page);
     hint->setWordWrap(true);
@@ -268,9 +290,11 @@ void CoinReceiveSwitcher::refreshAccounts() {
     const bool unlocked = m_vault->isUnlocked();
     const EthWallet *eth = unlocked ? m_vault->ethereum() : nullptr;
     const SolWallet *sol = unlocked ? m_vault->solana() : nullptr;
+    const TronWallet *trx = unlocked ? m_vault->tronWallet() : nullptr;
     for (EthWidgets &w : m_eth) {
         const QString address = w.params->solana ? (sol ? sol->addressText() : QString())
-                                                  : (eth ? eth->addressText() : QString());
+                                : w.params->tron ? (trx ? trx->addressText() : QString())
+                                                 : (eth ? eth->addressText() : QString());
         w.state->setCurrentIndex(address.isEmpty() ? 0 : 1);
         if (address.isEmpty()) {
             const bool locked = m_vault->coinState(*w.params) == CoinVault::CoinState::Locked;

@@ -10,6 +10,7 @@
 #include <QFile>
 #include <QJsonDocument>
 
+#include "Assets.h"
 #include "Bip39.h"
 #include "Tron.h"
 #include "TronApi.h"
@@ -446,6 +447,33 @@ private slots:
             "block_timestamp": 1796831250000, "from": "TQcnBdS9Rco3AryyfjsAaGY11NDFm7aYWR", "to": "TFhZsgAZrgxKLEawGe7baCGaSuc6hndMsK",
             "type": "Transfer", "value": "1000000"}]})"), recorded);
         QVERIFY(spam && spam->isEmpty());
+    }
+
+    // The tabs: USDT on Ethereum, Arbitrum and Tron, held by the coin of each.
+    void tabAssets() {
+        using namespace biscuit::coins;
+        QStringList usdt;
+        for (const AssetInfo *a : assetsOfTab("USDT")) usdt << a->id;
+        QCOMPARE(usdt, (QStringList{"USDT", "USDT.ARB", "USDT.TRX"}));
+        QStringList usdc;
+        for (const AssetInfo *a : assetsOfTab("USDC")) usdc << a->id;
+        QCOMPARE(usdc, (QStringList{"USDC", "USDC.ARB"}));   // no USDC on Tron
+        const AssetInfo *trc20 = assetInfo(tronUsdtId);
+        QVERIFY(trc20);
+        QCOMPARE(trc20->coin, &tronCoin());
+        QCOMPARE(trc20->symbol, QString("USDT"));
+        QCOMPARE(trc20->network, QString("Tron"));
+        QCOMPARE(trc20->decimals, 6);
+        QCOMPARE(assetInfo("USDT.ARB")->coin, &ethereum());
+        QCOMPARE(assetInfo("ETH")->coin, &ethereum());
+        QVERIFY(!assetInfo("TRX"));   // the coin itself, not an asset of the tabs
+        QVERIFY(!assetInfo("SOL"));
+        QCOMPARE(assetDisplayName("USDT"), QString("USDT"));
+        QCOMPARE(assetDisplayName("USDT.ARB"), QString("USDT (Arbitrum)"));
+        QCOMPARE(assetDisplayName(tronUsdtId), QString("USDT (Tron)"));
+        QVERIFY(tronCoin().tron && !tronCoin().ethereum && !tronCoin().solana);
+        QCOMPARE(tronCoin().ticker, QString("TRX"));
+        QCOMPARE(tronCoin().bip44CoinType, quint32(coinType));
     }
 };
 

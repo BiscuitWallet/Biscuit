@@ -73,6 +73,10 @@ public:
     // Solana: SOL from the selected Solana wallet. Asks the node for a recent
     // block and the recipient's balance, shows everything, sends once confirmed.
     void sendSolana(QWidget *parent, const QString &address, const QString &amountText);
+    // Tron: TRX or USDT ("TRX", "USDT") from the selected Tron wallet. Asks the
+    // node for a recent block, the recipient and the energy, shows the TRX
+    // burned, sends once confirmed.
+    void sendTron(QWidget *parent, const QString &asset, const QString &address, const QString &amountText);
     // Network fee of a typical send of `asset` now, in ETH: about / at most.
     std::optional<QPair<QString, QString>> ethereumFee(const QString &asset) const;
     // Gas price now (base fee + tip) on the network of `asset`, in gwei.

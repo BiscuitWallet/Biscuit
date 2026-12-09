@@ -324,6 +324,44 @@ void Settings::setupNetworkTab() {
     solLayout->addStretch();
     ui->tabWidget_network->addTab(solServers, "Solana");
 
+    // Biscuit: the user's own Tron node (java-tron's HTTP API).
+    auto *trxServers = new QWidget(this);
+    auto *trxLayout = new QVBoxLayout(trxServers);
+    auto *trxIntro = new QLabel("By default Biscuit uses public Tron nodes for the balance and sending. Set your own "
+                                "node and Biscuit uses only it. The history still comes from TronGrid's public API: "
+                                "a node does not index it.", trxServers);
+    trxIntro->setWordWrap(true);
+    trxLayout->addWidget(trxIntro);
+    auto *trxForm = new QFormLayout;
+    auto *trxNode = new QLineEdit(conf()->get(Config::tronNode).toString(), trxServers);
+    trxNode->setPlaceholderText("Public nodes (e.g. http://umbrel.local:8090)");
+    trxNode->setClearButtonEnabled(true);
+    trxForm->addRow("Tron node:", trxNode);
+    connect(trxNode, &QLineEdit::editingFinished, this, [this, trxNode] {
+        const QString text = trxNode->text().trimmed();
+        const QUrl url(text);
+        // Encrypted, except for an .onion address or the local network.
+        const bool plainOk = url.host().endsWith(".onion") || Utils::isLocalUrl(url);
+        if (!text.isEmpty() && (!url.isValid() || url.host().isEmpty()
+                                || !(url.scheme() == "https" || (url.scheme() == "http" && plainOk)))) {
+            Utils::showError(this, "Invalid address",
+                             "Use https://… (http:// only for an .onion address or a machine on your local network).");
+            return;
+        }
+        if (conf()->get(Config::tronNode).toString() != text) {
+            conf()->set(Config::tronNode, text);
+            emit coinServersChanged();
+        }
+    });
+    trxLayout->addLayout(trxForm);
+    auto *trxHelp = new QLabel("Your node's HTTP API address, usually port 8090. Biscuit checks that it is on Tron's "
+                               "main network before using it.", trxServers);
+    trxHelp->setWordWrap(true);
+    trxHelp->setStyleSheet("color: gray;");
+    trxLayout->addWidget(trxHelp);
+    trxLayout->addStretch();
+    ui->tabWidget_network->addTab(trxServers, "Tron");
+
     // Websocket
     // [Obtain third-party data]
     // Biscuit: Enabled, Tor only (through Tor even outside Tor mode, like

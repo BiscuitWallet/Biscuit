@@ -60,9 +60,8 @@ void NetworkPicker::selectByBalance() {
     QString best;
     eth::u128 most = 0;
     for (const QString &id : m_vault->enabledAssets(m_symbol)) {
-        const eth::Asset *asset = eth::findAsset(id);
-        const EthWallet *wallet = m_vault->evmWallet(id);
-        const eth::u128 amount = asset && wallet ? wallet->balance(asset->symbol) : 0;
+        // Same unit on every network (USDT: 6 decimals on all three).
+        const eth::u128 amount = m_vault->selectedAssetBalance(id);
         if (amount > most) {
             most = amount;
             best = id;
@@ -99,12 +98,13 @@ void NetworkPicker::rebuild() {
 
     m_layout->addWidget(new QLabel("Network:", this));
     for (const QString &id : shown) {
-        const eth::Asset *asset = eth::findAsset(id);
-        auto *button = new QPushButton(asset->network->name, this);
+        const AssetInfo *asset = assetInfo(id);
+        auto *button = new QPushButton(asset->network, this);
         button->setCheckable(true);
         button->setChecked(id == current);
         button->setAutoDefault(false);
-        button->setToolTip(QString("%1 on the %2 network").arg(asset->symbol, asset->network->name));
+        button->setToolTip(asset->coin->tron ? QString("%1 on the Tron network (TRC-20): T… addresses").arg(asset->symbol)
+                                             : QString("%1 on the %2 network: 0x… addresses").arg(asset->symbol, asset->network));
         m_group->addButton(button);
         m_layout->addWidget(button);
         connect(button, &QPushButton::clicked, this, [this, id] { setCurrentAsset(id); });
@@ -115,24 +115,24 @@ void NetworkPicker::rebuild() {
         button->setContextMenuPolicy(Qt::CustomContextMenu);
         connect(button, &QWidget::customContextMenuRequested, this, [this, button, id](const QPoint &pos) {
             QMenu menu(this);
-            menu.addAction(QString("Remove %1 from Biscuit…").arg(eth::assetName(id)),
+            menu.addAction(QString("Remove %1 from Biscuit…").arg(assetDisplayName(id)),
                            [this, id] { confirmRemoveAssets(m_vault, {id}, this); });
             menu.exec(button->mapToGlobal(pos));
         });
     }
 
     // The networks not shown yet, one click away (said in full before adding).
-    QList<const eth::Asset *> missing;
-    for (const eth::Asset *asset : eth::assetsOfSymbol(m_symbol)) {
+    QList<const AssetInfo *> missing;
+    for (const AssetInfo *asset : assetsOfTab(m_symbol)) {
         if (!shown.contains(asset->id)) missing << asset;
     }
     if (!missing.isEmpty()) {
         auto *add = new QPushButton("Add network", this);
         add->setAutoDefault(false);
         auto *menu = new QMenu(add);
-        for (const eth::Asset *asset : missing) {
+        for (const AssetInfo *asset : missing) {
             const QString id = asset->id;
-            menu->addAction(QString("%1 on %2…").arg(asset->symbol, asset->network->name), this, [this, id] {
+            menu->addAction(QString("%1 on %2…").arg(asset->symbol, asset->network), this, [this, id] {
                 if (addAssetToWallet(m_vault, id, window())) setCurrentAsset(id);
             });
         }

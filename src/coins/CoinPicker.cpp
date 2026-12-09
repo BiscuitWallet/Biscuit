@@ -146,11 +146,15 @@ void addWalletCoins(CoinPicker *picker, bool accounts, bool tokens) {
             }
         }
         picker->addCoin(PixelIcons::icon("solana"), "Solana", coins::solana().ticker);
+        picker->addCoin(PixelIcons::icon("tron"), "Tron", coins::tronCoin().ticker);
     }
 }
 
 QIcon ethereumAssetIcon(const QString &assetId) {
-    const eth::Asset *asset = eth::findAsset(assetId);
+    if (assetId == tronCoin().ticker) {
+        return PixelIcons::icon("tron");
+    }
+    const AssetInfo *asset = assetInfo(assetId);
     const QString symbol = asset ? asset->symbol : assetId;
     return PixelIcons::icon(symbol == "USDT" ? "tether" : symbol == "USDC" ? "usdc" : "ethereum");
 }
@@ -167,7 +171,7 @@ QStringList addableTabs() {
 QStringList addableTickers() {
     QStringList list;
     for (const CoinParams *params : walletCoins()) list << params->ticker;
-    for (const eth::Asset &asset : eth::allAssets()) {
+    for (const AssetInfo &asset : tabAssets()) {
         if (asset.id != coins::ethereum().ticker) list << asset.id;
     }
     return list;

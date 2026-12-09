@@ -47,6 +47,8 @@ CoinContactsSwitcher::CoinContactsSwitcher(Wallet *wallet, QWidget *moneroPage, 
     m_ethStatus = new QLabel(this);
     m_sol = new QTreeWidget(this);
     m_solStatus = new QLabel(this);
+    m_trx = new QTreeWidget(this);
+    m_trxStatus = new QLabel(this);
     for (const CoinParams *params : electrumCoins()) {
         auto *tree = new QTreeWidget(this);
         auto *status = new QLabel(this);
@@ -55,6 +57,7 @@ CoinContactsSwitcher::CoinContactsSwitcher(Wallet *wallet, QWidget *moneroPage, 
     }
     m_pages->addWidget(makePage(ethereum(), m_eth, m_ethStatus));
     m_pages->addWidget(makePage(solana(), m_sol, m_solStatus));
+    m_pages->addWidget(makePage(tronCoin(), m_trx, m_trxStatus));   // same order as the tabs
     layout->addWidget(m_pages);
 
     connect(m_picker, &CoinPicker::currentIndexChanged, m_pages, &QStackedWidget::setCurrentIndex);
@@ -116,7 +119,8 @@ QWidget *CoinContactsSwitcher::makePage(const CoinParams &params, QTreeWidget *t
 
 void CoinContactsSwitcher::refresh() {
     QList<std::tuple<QTreeWidget *, QLabel *, const CoinParams *>> pages = m_coinPages;
-    pages << std::tuple{m_eth, m_ethStatus, &ethereum()} << std::tuple{m_sol, m_solStatus, &solana()};
+    pages << std::tuple{m_eth, m_ethStatus, &ethereum()} << std::tuple{m_sol, m_solStatus, &solana()}
+          << std::tuple{m_trx, m_trxStatus, &tronCoin()};
     for (auto [tree, status, params] : pages) {
         tree->setSortingEnabled(false);
         tree->clear();
@@ -138,6 +142,7 @@ void CoinContactsSwitcher::refresh() {
         tree->setSortingEnabled(true);
         status->setText(contacts.isEmpty() ? QString("No %1 contact yet.").arg(params->name)
                         : params->ethereum ? QString("Double-click a contact to pay it (ETH, USDT or USDC). Kept in the encrypted wallet file.")
+                        : params->tron ? QString("Double-click a contact to pay it (TRX or USDT on Tron). Kept in the encrypted wallet file.")
                                            : QString("Double-click a contact to pay it. Kept in the encrypted wallet file."));
     }
 }
@@ -158,6 +163,7 @@ void CoinContactsSwitcher::editContact(const CoinParams &params, int index) {
     address->setMinimumWidth(420);
     address->setPlaceholderText(params.ethereum     ? "0x… (also for USDT and USDC, on Ethereum and Arbitrum)"
                                 : params.solana       ? "Solana address"
+                                : params.tron         ? "T… (also for USDT on Tron)"
                                 : params == bitcoin() ? "bc1…, 1…, 3… or a silent payment address (sp1…)"
                                 : params == dogecoin() ? "D…, A… or 9…" : "ltc1…, L…, M…");
     form->addRow("Name:", name);
@@ -179,6 +185,12 @@ void CoinContactsSwitcher::editContact(const CoinParams &params, int index) {
         } else if (params.solana) {
             QString error;
             if (!sol::parseAddress(address->text(), &error)) {
+                Utils::showError(&dialog, "Invalid address", error);
+                return;
+            }
+        } else if (params.tron) {
+            QString error;
+            if (!tron::parseAddress(address->text(), &error)) {
                 Utils::showError(&dialog, "Invalid address", error);
                 return;
             }

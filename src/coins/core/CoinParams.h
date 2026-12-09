@@ -11,7 +11,7 @@ namespace biscuit::coins {
 
 // Network parameters of a Bitcoin-like coin. BTC, LTC and DOGE share all the
 // wallet code; only these values differ. Ethereum and Solana have their own
-// wallets (EthWallet, SolWallet): only their names and decimals are here, so
+// wallets (EthWallet, SolWallet, TronWallet): only their names and decimals are here, so
 // that they are listed like the others.
 struct CoinParams {
     QString ticker;           // "BTC"
@@ -23,6 +23,7 @@ struct CoinParams {
     QList<quint8> p2shVersions;  // base58 version bytes of script hash addresses
     bool ethereum = false;       // ETH (with its tokens), not a Bitcoin-like coin
     bool solana = false;         // SOL, not a Bitcoin-like coin
+    bool tron = false;           // TRX (with USDT), not a Bitcoin-like coin
     // No SegWit (DOGE): "D..." P2PKH addresses on m/44'/coin'/account',
     // legacy transactions, no replace-by-fee. Otherwise BIP84 P2WPKH.
     bool legacy = false;
@@ -39,6 +40,7 @@ const CoinParams &bitcoin();
 const CoinParams &litecoin();
 const CoinParams &ethereum();
 const CoinParams &solana();
+const CoinParams &tronCoin();   // not tron(): that is the namespace of its code
 const CoinParams &dogecoin();
 const CoinParams &bitcoinTestnet();
 const CoinParams &litecoinTestnet();

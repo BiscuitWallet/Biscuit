@@ -101,6 +101,7 @@ public:
         arbitrumNode,        // Biscuit: own Arbitrum One node (JSON-RPC URL), empty = public nodes
         arbitrumBlockscout,  // Biscuit: own Blockscout for the Arbitrum history, empty = arbitrum.blockscout.com
         solanaNode,          // Biscuit: own Solana node (JSON-RPC URL), empty = public nodes
+        tronNode,            // Biscuit: own Tron full node (HTTP API URL), empty = public nodes
 
         // Network -> Offline
         offlineMode,

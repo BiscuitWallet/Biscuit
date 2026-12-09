@@ -4,6 +4,8 @@
 #ifndef BISCUIT_COINHISTORYSWITCHER_H
 #define BISCUIT_COINHISTORYSWITCHER_H
 
+#include <tuple>
+
 #include <QHash>
 #include <QPointer>
 #include <QWidget>
@@ -15,6 +17,7 @@ class Wallet;
 namespace biscuit::coins {
 
 class CoinPicker;
+class CoinWalletBar;
 
 class CoinVault;
 struct CoinParams;
@@ -34,6 +37,7 @@ private:
     void fillCoinTree(QTreeWidget *tree, const CoinParams &params);
     void fillEthereumTrees();
     void fillSolanaTree();
+    void fillTronTrees();
 
     QPointer<Wallet> m_wallet;
     QPointer<CoinVault> m_vault;
@@ -43,6 +47,10 @@ private:
     QHash<QString, QTreeWidget *> m_coinTrees;   // "BTC", "LTC", "DOGE"
     QHash<QString, QTreeWidget *> m_ethTrees;   // "ETH", "USDT", "USDC": every network
     QTreeWidget *m_sol;
+    QTreeWidget *m_trx;
+    // The rows of the wallets in a token's tab ("USDT": Ethereum's, Tron's):
+    // shown for the coins whose network is added.
+    QList<std::tuple<QString, const CoinParams *, CoinWalletBar *>> m_tabBars;
 };
 
 }

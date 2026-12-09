@@ -175,6 +175,35 @@ void BalanceDialog::updateBalance() {
                 if (entry.sol->balance() > 0) valueKnown = false;
             }
         }
+        // Tron: TRX, then USDT on Tron if added (or received).
+        const auto trxEntries = m_vault->wallets(biscuit::coins::tronCoin());
+        for (const auto &entry : trxEntries) {
+            for (const QString &asset : {QString("TRX"), QString("USDT")}) {
+                const auto amount = entry.trx->balance(asset);
+                const bool added = asset == "TRX"
+                                   || m_vault->assetState(biscuit::coins::tronUsdtId) == biscuit::coins::CoinVault::CoinState::Ready;
+                if (!added && amount == 0) {
+                    continue;
+                }
+                const QString value = biscuit::coins::eth::formatAmount(amount, biscuit::coins::TronWallet::decimals(asset));
+                const QString text = QString("%1 %2").arg(value, asset);
+                QString name = asset == "TRX" ? QString("Tron") : QString("USDT (Tron)");
+                if (trxEntries.size() > 1) name += QString(" · %1").arg(entry.name);
+                ++row;
+                cell(row, ColCoin, name);
+                cell(row, ColSpendable, text);
+                cell(row, ColUnconfirmed, "–");
+                cell(row, ColTotal, text);
+                if (showFiat && prices.canConvert(asset, fiat)) {
+                    const double money = prices.convert(asset, fiat, value.toDouble());
+                    totalValue += money;
+                    cell(row, ColValue, Utils::amountToCurrencyString(money, fiat));
+                } else if (showFiat) {
+                    cell(row, ColValue, "price unknown");
+                    if (amount > 0) valueKnown = false;
+                }
+            }
+        }
     } else if (m_vault && m_vault->exists()) {
         notes << QString("Unlock %1 to see their balances.").arg(m_vault->mainSeedCoinsText());
     }

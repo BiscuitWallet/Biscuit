@@ -192,9 +192,24 @@ void SendWidget::updateCoinMode() {
     const auto destination = biscuit::coins::detectCoinDestination(ui->lineAddress->text());
     // A pasted address selects its coin (Bitcoin, Litecoin, Ethereum or Monero).
     // An Ethereum address on the USDT or USDC tab stays there: same addresses.
+    // A token tab keeps an address of any of its networks' coins: 0x… for
+    // USDT on Ethereum or Arbitrum, T… for USDT on Tron (its network then follows).
     int detected = -1;
-    const auto *current = biscuit::coins::coinOfTicker(m_coinPicker->ticker(m_coinPicker->currentIndex()));
-    if (destination && current && destination->params == current) {
+    const QString tabTicker = m_coinPicker->ticker(m_coinPicker->currentIndex());
+    const auto *current = biscuit::coins::coinOfTicker(tabTicker);
+    QString addressNetwork;
+    if (destination && tabTicker != "ETH" && biscuit::coins::eth::assetSymbols().contains(tabTicker)) {
+        const auto *vault = biscuit::coins::CoinVault::forWallet(m_wallet);
+        for (const QString &id : vault->enabledAssets(tabTicker)) {
+            const auto *info = biscuit::coins::assetInfo(id);
+            if (info && info->coin == destination->params && (addressNetwork.isEmpty() || id == m_networkPicker->currentAsset())) {
+                addressNetwork = id;
+            }
+        }
+    }
+    if (!addressNetwork.isEmpty()) {
+        detected = m_coinPicker->currentIndex();
+    } else if (destination && current && destination->params == current) {
         detected = m_coinPicker->currentIndex();
     } else if (destination) {
         detected = m_coinPicker->indexOf(destination->params->ticker);
@@ -208,45 +223,58 @@ void SendWidget::updateCoinMode() {
     }
     const int coinIndex = m_coinPicker->currentIndex();
     const QString ticker = m_coinPicker->ticker(coinIndex);
-    m_coin = biscuit::coins::coinOfTicker(ticker);
-    const bool coinMode = m_coin != nullptr;
-    const bool ethereum = coinMode && m_coin->ethereum;
-    const bool solana = coinMode && m_coin->solana;
     // The tab is the asset ("USDT"), the network picker says which one
-    // ("USDT.ARB"). A new tab starts where the money is.
+    // ("USDT.ARB", "USDT.TRX"). A new tab starts where the money is.
+    const bool assetTab = biscuit::coins::eth::assetSymbols().contains(ticker);
     {
         // Another coin: no symbol, so that it stays hidden whatever changes.
         const QSignalBlocker blocker(m_networkPicker);
-        m_networkPicker->setSymbol(ethereum ? ticker : QString());
-        if (ethereum && ticker != m_assetTab) {
+        m_networkPicker->setSymbol(assetTab ? ticker : QString());
+        if (assetTab && ticker != m_assetTab) {
             m_networkPicker->selectByBalance();
         }
+        if (!addressNetwork.isEmpty() && m_networkPicker->currentAsset() != addressNetwork) {
+            m_networkPicker->setCurrentAsset(addressNetwork);
+        }
     }
-    m_assetTab = ethereum ? ticker : QString();
-    const QString network = ethereum ? m_networkPicker->currentAsset() : QString();
-    m_asset = !ethereum ? QString() : !network.isEmpty() ? network : ticker;
+    m_assetTab = assetTab ? ticker : QString();
+    const QString network = assetTab ? m_networkPicker->currentAsset() : QString();
+    m_asset = !assetTab ? QString() : !network.isEmpty() ? network : ticker;
     ui->formLayout->setRowVisible(m_networkPicker, !network.isEmpty());
+    // The coin whose wallet sends: the network's ("USDT.TRX": Tron).
+    const auto *assetInfo = assetTab ? biscuit::coins::assetInfo(m_asset) : nullptr;
+    m_coin = assetInfo ? assetInfo->coin : biscuit::coins::coinOfTicker(ticker);
+    const bool coinMode = m_coin != nullptr;
+    const bool ethereum = coinMode && m_coin->ethereum;
+    const bool solana = coinMode && m_coin->solana;
+    const bool tron = coinMode && m_coin->tron;
+    const bool accountCoin = ethereum || solana || tron;   // one fee, from the node; no coin control
 
     const auto &barCoins = biscuit::coins::walletCoins();
     for (int i = 0; i < m_walletBars.size(); ++i) {
         // A bar also hides itself while the coin is locked or not added.
         auto *bar = static_cast<biscuit::coins::CoinWalletBar *>(m_walletBars.at(i));
         bar->setActive(m_coin == barCoins.value(i));
-        if (ethereum) bar->setAssetGroup(ticker);
+        if (assetTab) {
+            bar->setAssetGroup(ticker);
+        } else if (tron && barCoins.value(i) == m_coin) {
+            bar->setAsset(QString());   // the TRX tab: TRX alone
+        }
     }
     ui->lineAddress->setPlaceholderText(!m_coin   ? QString("Monero address (4… or 8…)")
                                         : ethereum ? QString("Ethereum address (0x…)")
                                         : solana ? QString("Solana address")
+                                        : tron ? QString("Tron address (T…)")
                                         : QString("%1 address (%2…)").arg(m_coin->name, *m_coin == biscuit::coins::bitcoin() ? "bc1"
                                                                                         : m_coin->legacy ? "D" : "ltc1"));
     ui->formLayout->setRowVisible(m_xmrBalanceRow, !coinMode);
 
     ui->formLayout->setRowVisible(m_coinHint, coinMode);
-    const QStringList chosen = coinMode && !ethereum && !solana ? biscuit::coins::CoinVault::forWallet(m_wallet)->coinSelection(*m_coin) : QStringList();
+    const QStringList chosen = coinMode && !accountCoin ? biscuit::coins::CoinVault::forWallet(m_wallet)->coinSelection(*m_coin) : QStringList();
     m_coinSelection->setText(QString("Coin control: only the %1 coin(s) selected in the Coins tab").arg(chosen.size()));
     ui->formLayout->setRowVisible(m_coinSelectionRow, !chosen.isEmpty());
     ui->formLayout->setRowVisible(m_coinFeeTitle, coinMode);
-    m_coinFee->setVisible(coinMode && !ethereum && !solana);   // Ethereum, Solana: one fee, from the node
+    m_coinFee->setVisible(coinMode && !accountCoin);
     m_coinUnit->setVisible(coinMode);
     ui->comboCurrencySelection->setVisible(!coinMode);
 
@@ -260,7 +288,7 @@ void SendWidget::updateCoinMode() {
         const auto *vault = biscuit::coins::CoinVault::forWallet(m_wallet);
         const auto state = vault->coinState(*m_coin);
         QString hint = state == biscuit::coins::CoinVault::CoinState::Ready
-                                ? QString("Sent from your %1 wallet \"%2\"").arg(ethereum ? QString("Ethereum") : solana ? QString("Solana") : m_coin->ticker,
+                                ? QString("Sent from your %1 wallet \"%2\"").arg(accountCoin ? m_coin->name : m_coin->ticker,
                                                                                    vault->selectedName(*m_coin))
                             : state == biscuit::coins::CoinVault::CoinState::Locked
                                 ? QString("Sent from the %1 wallet of Biscuit").arg(m_coin->name)
@@ -270,9 +298,11 @@ void SendWidget::updateCoinMode() {
             hint += QString(" · on %1; the network fee is paid in ETH on %1").arg(asset->network->name);
         } else if (ethereum && m_asset != "ETH") {
             hint += QString(" · on Ethereum (ERC-20); the network fee is paid in ETH");
+        } else if (tron && assetInfo) {
+            hint += QString(" · on Tron (TRC-20); the network fee is paid in TRX, about 13 TRX burned per send");
         }
         m_coinHint->setText(hint);
-        m_coinUnit->setText(asset ? asset->symbol : m_coin->ticker);
+        m_coinUnit->setText(assetInfo ? assetInfo->symbol : m_coin->ticker);
         // Times follow the coin's blocks.
         const auto levels = biscuit::coins::feeLevels(*m_coin);
         for (int i = 0; i < levels.size() && i < m_coinFee->count(); ++i) {
@@ -337,6 +367,29 @@ void SendWidget::updateCoinFeeLabel() {
                     .arg(biscuit::coins::eth::formatAmount(eth->balance("ETH"), biscuit::coins::eth::etherDecimals), on);
         }
         m_coinFeeRate->setText(text);
+        return;
+    }
+    if (m_coin->tron) {
+        // TRX burned: a token send costs energy, about 13 TRX without any staked.
+        const auto *info = biscuit::coins::assetInfo(m_asset);
+        const QString asset = info ? info->symbol : QString("TRX");
+        const auto *trx = biscuit::coins::CoinVault::forWallet(m_wallet)->tronWallet();
+        const auto fee = trx ? trx->estimatedFee(asset) : std::nullopt;
+        const QString value = fee ? biscuit::coins::eth::formatAmount(*fee, biscuit::coins::tron::trxDecimals) : QString();
+        const QString money = fee ? biscuit::coins::fiatAmount("TRX", value) : QString();
+        QString text = !fee ? QString() : !money.isEmpty() ? QString("≈ %1 (%2 TRX burned)").arg(money, value)
+                                                          : QString("%1 TRX burned").arg(value);
+        if (fee && *fee == 0) {
+            text = "free (this wallet's daily bandwidth)";
+        }
+        if (fee && trx && asset != "TRX" && trx->balance() < *fee) {
+            text += QString("<br><span style=\"color: #c0392b;\">This wallet has %1 TRX: not enough for the network fee. "
+                            "Receive some TRX on this address first.</span>")
+                    .arg(biscuit::coins::eth::formatAmount(trx->balance(), biscuit::coins::tron::trxDecimals));
+        }
+        m_coinFeeRate->setText(text);
+        m_coinFeeRate->setToolTip(fee ? QString("Tron burns TRX for the bandwidth and energy a transaction uses. "
+                                                "Sending to an address never used costs 1 TRX more.") : QString());
         return;
     }
     if (m_coin->solana) {
@@ -445,6 +498,11 @@ void SendWidget::sendClicked() {
         }
         if (m_coin->solana) {
             m_coinSend->sendSolana(this, address, ui->lineAmount->text());
+            return;
+        }
+        if (m_coin->tron) {
+            const auto *info = biscuit::coins::assetInfo(m_asset);
+            m_coinSend->sendTron(this, info ? info->symbol : QString("TRX"), address, ui->lineAmount->text());
             return;
         }
         m_coinSend->send(this, *m_coin, address, ui->lineAmount->text(), m_coinFee->currentData().toInt());
@@ -596,7 +654,7 @@ void SendWidget::updateConversionLabel() {
         // Display only: fiat value of the Bitcoin/Litecoin/Ethereum amount.
         const double coinAmount = ui->lineAmount->text().replace(',', '.').toDouble();
         const QString fiat = conf()->get(Config::preferredFiatCurrency).toString();
-        const auto *asset = m_coin->ethereum ? biscuit::coins::eth::findAsset(m_asset) : nullptr;
+        const auto *asset = biscuit::coins::assetInfo(m_asset);
         const QString unit = asset ? asset->symbol : m_coin->ticker;   // "USDT.ARB": priced as USDT
         if (coinAmount > 0 && appData()->prices.canConvert(unit, fiat)) {
             ui->label_conversionAmount->setText(QString("~%1 %2").arg(

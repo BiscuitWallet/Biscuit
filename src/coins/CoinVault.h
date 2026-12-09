@@ -15,7 +15,9 @@
 
 #include "CoinWallet.h"
 #include "EthWallet.h"
+#include "Assets.h"
 #include "SolWallet.h"
+#include "TronWallet.h"
 #include "WalletFile.h"
 
 class Wallet;
@@ -27,8 +29,8 @@ const QList<const CoinParams *> &walletCoins();
 // "Bitcoin", "Bitcoin and Litecoin"…
 QString coinNames(const QList<const CoinParams *> &coins);
 // The coin of a ticker: "BTC" -> Bitcoin; "USDT", "USDC" and the assets on
-// Arbitrum ("ETH.ARB", "USDT.ARB"…) -> Ethereum, whose wallets hold them.
-// nullptr for Monero or anything else.
+// Arbitrum ("ETH.ARB", "USDT.ARB"…) -> Ethereum, whose wallets hold them;
+// "USDT.TRX" -> Tron. nullptr for Monero or anything else.
 const CoinParams *coinOfTicker(const QString &ticker);
 
 // The BTC/LTC side of a Monero wallet: a companion file "<wallet>.btcltc"
@@ -116,6 +118,7 @@ public:
         EthWallet *eth = nullptr;       // Ethereum
         EthWallet *arb = nullptr;       // the same keys on Arbitrum
         SolWallet *sol = nullptr;       // Solana
+        TronWallet *trx = nullptr;      // Tron
         // Its wallet on `network` (Ethereum entries only).
         EthWallet *on(const eth::Network &network) const { return &network == &eth::mainnet() ? eth : arb; }
         // First address: tells two wallets of the same seed apart.
@@ -129,6 +132,12 @@ public:
     EthWallet *ethereum() const;
     // The selected Solana wallet (nullptr while locked or not added).
     SolWallet *solana() const;
+    // The selected Tron wallet (nullptr while locked or not added).
+    TronWallet *tronWallet() const;
+    // An asset of the tabs ("USDT.ARB", "USDT.TRX"…): in the selected wallet
+    // of its coin, or in all of them together.
+    eth::u128 selectedAssetBalance(const QString &assetId) const;
+    eth::u128 assetBalance(const QString &assetId) const;   // also "TRX"
     // The selected Ethereum wallet on the network of an asset ("USDT.ARB":
     // Arbitrum). nullptr while locked, not added, or an unknown asset.
     EthWallet *evmWallet(const QString &assetId) const;

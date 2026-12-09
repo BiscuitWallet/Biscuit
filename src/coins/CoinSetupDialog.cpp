@@ -185,6 +185,8 @@ QWidget *CoinSetupDialog::pageRestore() {
             ? QString("The first address of this seed (m/44'/60'/0'/0/0), as in MetaMask and most Ethereum wallets.")
             : m_addTo->solana
             ? QString("The first address of this seed (m/44'/501'/0'/0'), as in Phantom, Solflare and most Solana wallets.")
+            : m_addTo->tron
+            ? QString("The first address of this seed (m/44'/195'/0'/0/0), as in TronLink, Trust Wallet and most Tron wallets.")
             : m_addTo->legacy
             ? QString("The addresses of this seed on m/44'/3'/0' (D…), as in Cake Wallet, Trezor and most Dogecoin wallets.")
             : QString("Biscuit uses native SegWit addresses (%1, BIP84), like most recent wallets. "
@@ -396,8 +398,8 @@ QString assetLabel(const QString &ticker) {
     if (params->ticker == ticker) {
         return params->name;
     }
-    const eth::Asset *asset = eth::findAsset(ticker);
-    return asset ? QString("%1 (on %2)").arg(asset->symbol, asset->network->name) : ticker;
+    const AssetInfo *asset = assetInfo(ticker);
+    return asset ? QString("%1 (on %2)").arg(asset->symbol, asset->network) : ticker;
 }
 
 namespace {
@@ -421,8 +423,12 @@ namespace {
     }
 
     // What choosing a network means for an asset, in a line.
-    QString networkChoiceText(const eth::Asset &asset) {
-        const bool arbitrum = asset.network == &eth::arbitrumOne();
+    QString networkChoiceText(const AssetInfo &asset) {
+        if (asset.coin->tron) {
+            return QString("Tron (TRC-20): T… addresses. Each send burns about 13 TRX (a few dollars), paid in TRX "
+                           "from your Tron wallet (added with it).");
+        }
+        const bool arbitrum = asset.network == eth::arbitrumOne().name;
         if (asset.symbol == "ETH") {
             return arbitrum ? QString("Arbitrum One: sends cost a fraction of a cent. Pays the fees of USDT and USDC on Arbitrum.")
                             : QString("Ethereum");
@@ -443,19 +449,17 @@ bool addAssetGroupToWallet(CoinVault *vault, const QString &symbol, QWidget *par
         return false;
     }
     // The networks not shown yet: the user ticks the one the sender uses.
-    QList<const eth::Asset *> missing;
-    for (const eth::Asset *asset : eth::assetsOfSymbol(symbol)) {
+    QList<const AssetInfo *> missing;
+    for (const AssetInfo *asset : assetsOfTab(symbol)) {
         if (vault->assetState(asset->id) != CoinVault::CoinState::Ready) missing << asset;
     }
     if (missing.isEmpty()) {
         return true;
     }
-    const bool withEthereum = !vault->hasCoin(ethereum());
     QDialog dialog(parent);
     dialog.setWindowTitle(QString("Add %1").arg(symbol));
     auto *layout = new QVBoxLayout(&dialog);
-    auto *title = new QLabel(withEthereum ? QString("Add %1? It uses your Ethereum wallet, which is added with it.").arg(symbol)
-                                          : QString("Add %1 to this wallet?").arg(symbol), &dialog);
+    auto *title = new QLabel(QString("Add %1 to this wallet?").arg(symbol), &dialog);
     title->setWordWrap(true);
     layout->addWidget(title);
     auto *intro = new QLabel(QString("%1 exists on several networks. Tick the one you will receive it on: when "
@@ -464,13 +468,15 @@ bool addAssetGroupToWallet(CoinVault *vault, const QString &symbol, QWidget *par
     intro->setWordWrap(true);
     layout->addWidget(intro);
     QList<QPair<QCheckBox *, QString>> checks;
-    for (const eth::Asset *asset : missing) {
+    for (const AssetInfo *asset : missing) {
         auto *check = new QCheckBox(networkChoiceText(*asset), &dialog);
         layout->addWidget(check);
         checks.append({check, asset->id});
     }
-    auto *note = new QLabel(QString("Every network uses the same address as your Ethereum wallet. %1 sent on Tron is "
-                                    "lost; on a network not added here, it does not show in Biscuit.").arg(symbol), &dialog);
+    const bool tronOffered = std::any_of(missing.begin(), missing.end(), [](const AssetInfo *a) { return a->coin->tron; });
+    auto *note = new QLabel(QString("Ethereum and Arbitrum use the address of your Ethereum wallet (0x…)%1. %2 sent on a "
+                                    "network not added here does not show in Biscuit.")
+                            .arg(tronOffered ? QString(", Tron that of your Tron wallet (T…)") : QString(), symbol), &dialog);
     note->setWordWrap(true);
     note->setStyleSheet("color: gray;");
     layout->addWidget(note);
@@ -488,12 +494,19 @@ bool addAssetGroupToWallet(CoinVault *vault, const QString &symbol, QWidget *par
     if (dialog.exec() != QDialog::Accepted) {
         return false;
     }
-    if (withEthereum && !addCoinToWallet(vault, ethereum(), parent)) {
-        return false;
-    }
     QStringList ids;
     for (const auto &[check, id] : checks) {
         if (check->isChecked()) ids << id;
+    }
+    // The wallets that hold the networks chosen: Ethereum's, Tron's.
+    for (const CoinParams *coin : {&ethereum(), &tronCoin()}) {
+        const bool needed = std::any_of(ids.begin(), ids.end(), [coin](const QString &id) {
+            const AssetInfo *a = assetInfo(id);
+            return a && a->coin == coin;
+        });
+        if (needed && !vault->hasCoin(*coin) && !addCoinToWallet(vault, *coin, parent)) {
+            return false;
+        }
     }
     QString error;
     if (!vault->setAssetsEnabled(ids, true, &error)) {
@@ -507,20 +520,25 @@ bool confirmRemoveAssets(CoinVault *vault, const QStringList &assetIds, QWidget 
     if (!vault || assetIds.isEmpty()) {
         return false;
     }
-    const eth::Asset *first = eth::findAsset(assetIds.first());
+    const AssetInfo *first = assetInfo(assetIds.first());
     if (!first) {
         return false;
     }
     // One network ("USDT (Arbitrum)"), or the asset on all of them ("USDT").
-    const QString name = assetIds.size() == 1 ? eth::assetName(assetIds.first()) : first->symbol;
+    const QString name = assetIds.size() == 1 ? assetDisplayName(assetIds.first()) : first->symbol;
     QStringList held;
+    bool onTron = false, onEthereum = false;
     for (const QString &id : assetIds) {
-        const eth::Asset *asset = eth::findAsset(id);
-        const eth::u128 amount = asset ? vault->ethereumBalance(id) : 0;
-        if (amount > 0) held << QString("%1 %2").arg(eth::formatAmount(amount, asset->decimals), eth::assetName(id));
+        const AssetInfo *asset = assetInfo(id);
+        if (!asset) continue;
+        (asset->coin->tron ? onTron : onEthereum) = true;
+        const eth::u128 amount = vault->assetBalance(id);
+        if (amount > 0) held << QString("%1 %2").arg(eth::formatAmount(amount, asset->decimals), assetDisplayName(id));
     }
-    QString text = QString("%1 is no longer shown in this wallet. The Ethereum wallets stay, and so does any %1 on "
-                           "their addresses: add it again to see it.").arg(name);
+    const QString wallets = onTron && onEthereum ? QString("Ethereum and Tron wallets")
+                            : onTron ? QString("Tron wallets") : QString("Ethereum wallets");
+    QString text = QString("%1 is no longer shown in this wallet. The %2 stay, and so does any %1 on "
+                           "their addresses: add it again to see it.").arg(name, wallets);
     const bool arbitrumEth = std::any_of(assetIds.begin(), assetIds.end(), [](const QString &id) {
         const eth::Asset *a = eth::findAsset(id);
         return a && a->network == &eth::arbitrumOne() && a->symbol == "ETH";
@@ -529,7 +547,7 @@ bool confirmRemoveAssets(CoinVault *vault, const QStringList &assetIds, QWidget 
         text += " USDT and USDC on Arbitrum, whose fees it pays, are no longer shown either.";
     }
     if (!held.isEmpty()) {
-        text = QString("Your Ethereum wallets hold %1. ").arg(held.join(", ")) + text;
+        text = QString("Your %1 hold %2. ").arg(wallets, held.join(", ")) + text;
     }
     QMessageBox box(parent);
     box.setWindowTitle(QString("Remove %1").arg(name));
@@ -564,6 +582,36 @@ bool addAssetToWallet(CoinVault *vault, const QString &ticker, QWidget *parent) 
     if (vault->assetState(ticker) == CoinVault::CoinState::Ready) {
         return true;
     }
+    if (ticker == tronUsdtId) {
+        // USDT on Tron: said in full too, with what it costs to send.
+        const bool withTron = !vault->hasCoin(tronCoin());
+        QMessageBox box(parent);
+        box.setWindowTitle("Add USDT (Tron)");
+        box.setIcon(QMessageBox::Information);
+        box.setText(withTron ? QString("Add USDT on Tron? It uses your Tron wallet, which is added with it.")
+                             : QString("Add USDT on Tron to this wallet?"));
+        box.setInformativeText(
+            "USDT here is USDT on the Tron network (TRC-20), on the same address as your Tron wallet (T…).\n\n"
+            "Network fees are paid in TRX, not in USDT: each send burns about 13 TRX (a few dollars), so this "
+            "address needs some TRX before it can send USDT. Receiving costs nothing.\n\n"
+            "Only receive USDT sent on the Tron network: when withdrawing from an exchange, choose TRC-20.");
+        auto *add = box.addButton("Add USDT (Tron)", QMessageBox::AcceptRole);
+        box.addButton(QMessageBox::Cancel);
+        box.setDefaultButton(add);
+        box.exec();
+        if (box.clickedButton() != add) {
+            return false;
+        }
+        if (withTron && !addCoinToWallet(vault, tronCoin(), parent)) {
+            return false;
+        }
+        QString error;
+        if (!vault->setTokenEnabled(ticker, true, &error)) {
+            QMessageBox::warning(parent, "Add USDT (Tron)", error);
+            return false;
+        }
+        return true;
+    }
     // What a token or Arbitrum means, before it is added: always said.
     const eth::Asset *asset = eth::findAsset(ticker);
     const bool arbitrum = asset && asset->network == &eth::arbitrumOne();
@@ -580,7 +628,8 @@ bool addAssetToWallet(CoinVault *vault, const QString &ticker, QWidget *parent) 
             "%1 here is %1 on the Ethereum network (ERC-20), on the same address as your Ethereum wallet.\n\n"
             "Network fees are paid in ETH, not in %1: to send %1, this address needs a little ETH. A send usually "
             "costs a few cents (more when the network is busy), so a few dollars of ETH cover many sends.\n\n"
-            "Only receive %1 sent on the Ethereum network: %1 sent on Tron, BNB Chain or any other network is lost.")
+            "Only receive %1 sent on the Ethereum network: when withdrawing from an exchange, choose ERC-20. "
+            "%1 sent on another network does not show here.")
             .arg(ticker));
     } else if (symbol == "ETH") {
         box.setInformativeText(
@@ -596,7 +645,7 @@ bool addAssetToWallet(CoinVault *vault, const QString &ticker, QWidget *parent) 
             "Network fees are paid in ETH on Arbitrum, which is added with it: to send %1, this address needs a "
             "little ETH on Arbitrum. One dollar of it covers many sends.\n\n"
             "Only receive %1 sent on Arbitrum One: when withdrawing from an exchange, choose that network. "
-            "%1 sent on Tron is lost; on any other network, it does not show in Biscuit.").arg(symbol));
+            "%1 sent on another network does not show here.").arg(symbol));
     }
     auto *add = box.addButton(QString("Add %1").arg(name), QMessageBox::AcceptRole);
     box.addButton(QMessageBox::Cancel);
@@ -663,6 +712,7 @@ void showCoinSeed(CoinVault *vault, QWidget *parent, const QString &id) {
         // Bitcoin and Litecoin: native SegWit (BIP84). Ethereum: as MetaMask.
         pathText << (params->ethereum ? QString("Ethereum m/44'/60'/0'/0/0")
                      : params->solana ? QString("Solana m/44'/501'/0'/0'")
+                     : params->tron   ? QString("Tron m/44'/195'/0'/0/0")
                                       : QString("%1 m/84'/%2'/0' (BIP84)").arg(params->name).arg(params->bip44CoinType));
     }
     auto *paths = new QLabel(pathText.join(" · "), &dialog);
