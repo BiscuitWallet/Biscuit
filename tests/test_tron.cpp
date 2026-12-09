@@ -7,8 +7,12 @@
 
 #include <QtTest>
 
+#include <QFile>
+#include <QJsonDocument>
+
 #include "Bip39.h"
 #include "Tron.h"
+#include "TronApi.h"
 
 using namespace biscuit::coins;
 using namespace biscuit::coins::tron;
@@ -48,6 +52,14 @@ namespace {
         "a55e12d45d94cd8499f6117be848b18c2ffd34a627ae32c91ecd25239720a969158c38d9fe56309f1dbfed72a80dd967936b314220"
         "8550e058306a25980e753a00");
     const QByteArray usdt2Txid = hex("b12aa295201cb867d05418c030b407ddadf9ecd1bd0926ef41ab2f473b7b2a9d");
+
+    QJsonObject json(const char *text) { return QJsonDocument::fromJson(text).object(); }
+    QJsonObject dataFile(const QString &name) {
+        QFile f(QString(BISCUIT_TEST_DATA_DIR) + "/tron/" + name);
+        return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+    }
+    // TFhZsgAZrgxKLEawGe7baCGaSuc6hndMsK, the account of the recorded history.
+    const QByteArray recorded = hex("413edb85e1956686c5664852f63b62025817455bfb");
 
     Account abandonAccount() {
         return std::move(*Account::fromSeed(*bip39::mnemonicToSeed(abandonAbout)));
@@ -251,6 +263,189 @@ private slots:
         QVERIFY(!decode(trxRaw));                                 // not signed
         QVERIFY(!decode(hex("0a8501") + trxRaw));                // no signature
         QVERIFY(!decode(hex("0a8501") + trxRaw + hex("1240") + trxSig.left(64)));   // a short one
+    }
+
+    // ------------------------------------------------------------ API replies
+
+    void block() {
+        const auto b = parseBlock(json(R"({"blockID": "000000000549bd9ea67ef19d56e75295a54ece7efd866e95f2fc78331f1f6a93",
+            "block_header": {"raw_data": {"number": 88718750, "timestamp": 1796830842000}}})"));
+        QVERIFY(b);
+        QCOMPARE(b->number, quint64(88718750));
+        QCOMPARE(b->timestamp, qint64(1796830842000));
+        Transaction tx;
+        tx.setReferenceBlock(b->id);
+        QCOMPARE(tx.refBlockBytes, hex("bd9e"));
+        // Block 0 has no number field; its id must start with it.
+        const auto genesis = parseBlock(json(R"({"blockID": "00000000000000001ebf88508a03865c71d452e25f4d51194196a1d22b6653dc",
+            "block_header": {"raw_data": {"timestamp": 1529891469000}}})"));
+        QVERIFY(genesis && genesis->number == 0);
+        QCOMPARE(QString::fromLatin1(genesis->id.toHex()), mainnetGenesisBlockId);
+        QVERIFY(!parseBlock(json(R"({"blockID": "000000000549bd9fa67ef19d56e75295a54ece7efd866e95f2fc78331f1f6a93",
+            "block_header": {"raw_data": {"number": 88718750, "timestamp": 1796830842000}}})")));   // id of another block
+        QVERIFY(!parseBlock(json(R"({"Error": "x"})")));
+    }
+
+    void chainParameters() {
+        const auto p = parseChainParameters(json(R"({"chainParameter": [{"key": "getMaintenanceTimeInterval", "value": 21600000},
+            {"key": "getCreateAccountFee", "value": 100000}, {"key": "getTransactionFee", "value": 1000},
+            {"key": "getCreateNewAccountFeeInSystemContract", "value": 1000000}, {"key": "getEnergyFee", "value": 100}]})"));
+        QVERIFY(p);
+        QCOMPARE(p->energyFee, qint64(100));
+        QCOMPARE(p->bandwidthFee, qint64(1000));
+        QCOMPARE(p->newAccountFee, qint64(1000000));
+        QCOMPARE(p->newAccountBandwidthFee, qint64(100000));
+        QVERIFY(!parseChainParameters(json(R"({"chainParameter": [{"key": "getEnergyFee", "value": 100}]})")));
+        // A node pricing energy at 1 TRX a unit is not believed.
+        QVERIFY(!parseChainParameters(json(R"({"chainParameter": [{"key": "getCreateAccountFee", "value": 100000},
+            {"key": "getTransactionFee", "value": 1000}, {"key": "getCreateNewAccountFeeInSystemContract", "value": 1000000},
+            {"key": "getEnergyFee", "value": 1000000}]})")));
+    }
+
+    void accounts() {
+        const auto unused = parseAccount({});
+        QVERIFY(unused && !unused->exists && unused->balance == 0 && unused->controlledBy(hex("41aa")));
+        const auto plain = parseAccount(json(R"({"address": "TFhZsgAZrgxKLEawGe7baCGaSuc6hndMsK", "balance": 488294116,
+            "owner_permission": {"permission_name": "owner", "threshold": 1,
+            "keys": [{"address": "TFhZsgAZrgxKLEawGe7baCGaSuc6hndMsK", "weight": 1}]}})"));
+        QVERIFY(plain && plain->exists);
+        QCOMPARE(plain->balance, qint64(488294116));
+        QVERIFY(plain->controlledBy(recorded));
+        // The recorded account is really a 2-of-2: its address alone cannot sign.
+        const auto multisig = parseAccount(json(R"({"address": "TFhZsgAZrgxKLEawGe7baCGaSuc6hndMsK", "balance": 488294116,
+            "owner_permission": {"permission_name": "owner", "threshold": 2, "keys": [
+            {"address": "TSd5NXWP3AkUJyv8cZFqvqUYZdCHaz3v4M", "weight": 1},
+            {"address": "TSopKbu5snQMnB3e1o33ohA9Mj88GEyQ2F", "weight": 1}]}})"));
+        QVERIFY(multisig && !multisig->controlledBy(recorded));
+        QVERIFY(!multisig->controlledBy(*parseAddress("TSopKbu5snQMnB3e1o33ohA9Mj88GEyQ2F")));   // weight 1 < 2
+        // The "abandon … about" account, handed to another key in 2018: its
+        // seed no longer controls it (a shared-seed scam looks like this).
+        const auto taken = parseAccount(json(R"({"account_name": "CryptoChain_TESTS", "address": "TUEZSdKsoDHQMeZwihtdoBiN46zxhGWYdH",
+            "owner_permission": {"permission_name": "lol", "threshold": 1, "keys": [{"address": "TUmdykWXNWHbRk3V4wFGKGHKMdh6jHzijm", "weight": 1}]}})"));
+        QVERIFY(taken && taken->exists && taken->balance == 0);
+        QVERIFY(!taken->controlledBy(abandonAccount().address(0)));
+        QVERIFY(!parseAccount(json(R"({"address": "TFhZsgAZrgxKLEawGe7baCGaSuc6hndMsK", "balance": -1})")));
+    }
+
+    void resources() {
+        const auto r = parseResources(json(R"({"freeNetUsed": 317, "freeNetLimit": 600, "TotalNetLimit": 43200000000,
+            "EnergyUsed": 460597, "EnergyLimit": 661534, "TotalEnergyLimit": 180000000000})"));
+        QVERIFY(r);
+        QCOMPARE(r->freeBandwidth, qint64(283));
+        QCOMPARE(r->stakedBandwidth, qint64(0));
+        QCOMPARE(r->energy, qint64(200937));
+        const auto none = parseResources(json(R"({"freeNetLimit": 600})"));
+        QVERIFY(none && none->freeBandwidth == 600 && none->energy == 0);
+    }
+
+    void constantCalls() {
+        const auto balance = parseConstantResult(json(R"({"constant_result": ["0000000000000000000000000000000000000000000000000000000150f13970"],
+            "result": {"result": true}, "energy_used": 4062, "energy_penalty": 3127})"));
+        QVERIFY(balance);
+        QVERIFY(*eth::parseUint256(balance->result) == u128(0x150f13970));
+        QCOMPARE(eth::formatAmount(*eth::parseUint256(balance->result), 6), QString("5652.953456"));
+        const auto transfer = parseConstantResult(json(R"({"constant_result": ["0000000000000000000000000000000000000000000000000000000000000000"],
+            "result": {"result": true}, "energy_used": 130285, "energy_penalty": 100635})"));
+        QCOMPARE(transfer->energyUsed, qint64(130285));
+        QVERIFY(!parseConstantResult(json(R"({"result": {"code": "CONTRACT_VALIDATE_ERROR", "message": "6572726f72"}})")));
+    }
+
+    void fees() {
+        const ChainParameters p{100, 1000, 1000000, 100000};
+        // TRX: free bandwidth covers a ~270-byte send; without it, 1000 sun a byte.
+        // The recorded TRX send burned 267000 sun: 267 bytes with its signature and result.
+        QCOMPARE(bandwidthOf(*decodeRaw(trxRaw)), qint64(267));
+        // The USDT send burned 412000 sun for 412 bytes: it came from the 2-of-2
+        // account, with a second 67-byte signature. With one, as Biscuit signs: 345.
+        QCOMPARE(bandwidthOf(*decodeRaw(usdtRaw)) + 67, qint64(412));
+        QCOMPARE(trxTransferFee(267, true, {600, 0, 0}, p), qint64(0));
+        QCOMPARE(trxTransferFee(267, true, {100, 0, 0}, p), qint64(267000));   // the recorded 0.267 TRX
+        // A new address: 1 TRX, and 0.1 TRX unless staked bandwidth pays.
+        QCOMPARE(trxTransferFee(267, false, {600, 0, 0}, p), qint64(1100000));
+        QCOMPARE(trxTransferFee(267, false, {600, 1000, 0}, p), qint64(1000000));
+        // USDT: 130285 energy at 100 sun = 13.0285 TRX, and the bandwidth.
+        QCOMPARE(tokenTransferFee(345, 130285, {600, 0, 0}, p), qint64(13028500));
+        QCOMPARE(tokenTransferFee(345, 130285, {0, 0, 0}, p), qint64(13028500 + 345000));
+        QCOMPARE(tokenTransferFee(345, 130285, {600, 0, 200000}, p), qint64(0));   // staked energy covers it
+        QCOMPARE(tokenTransferFee(345, 130285, {600, 0, 100000}, p), qint64(3028500));
+        QCOMPARE(feeLimitFor(130285, p), qint64(19542750));
+        QCOMPARE(feeLimitFor(1000, p), qint64(1000000));          // at least 1 TRX
+        QCOMPARE(feeLimitFor(10000000, p), maximumFeeLimit);      // at most 100 TRX
+    }
+
+    void broadcasts() {
+        const QByteArray txid = hex("fda850ab0b225256c777c02dc9cc5f52511606cede81dd2b7388ff3cae4b6e34");
+        QVERIFY(parseBroadcast(json(R"({"result": true, "txid": "fda850ab0b225256c777c02dc9cc5f52511606cede81dd2b7388ff3cae4b6e34"})"), txid).accepted);
+        QVERIFY(!parseBroadcast(json(R"({"result": true, "txid": "00a850ab0b225256c777c02dc9cc5f52511606cede81dd2b7388ff3cae4b6e34"})"), txid).accepted);
+        QVERIFY(parseBroadcast(json(R"({"code": "DUP_TRANSACTION_ERROR", "message": "647570"})"), txid).accepted);
+        const auto refused = parseBroadcast(json(R"({"code": "CONTRACT_VALIDATE_ERROR",
+            "message": "436f6e74726163742076616c6964617465206572726f72203a2056616c6964617465205472616e73666572436f6e7472616374206572726f722c2062616c616e6365206973206e6f742073756666696369656e742e"})"), txid);
+        QVERIFY(!refused.accepted);
+        QVERIFY(refused.error.contains("balance is not sufficient"));
+        QVERIFY(parseBroadcast(json(R"({"Error": "class com.google.protobuf.InvalidProtocolBufferException : truncated"})"), txid)
+                .error.contains("InvalidProtocolBuffer"));
+    }
+
+    void transactionInfo() {
+        const QByteArray usdtId = usdtTxid;
+        const auto info = parseTransactionInfo(json(R"({"id": "9e9b57dcbd5a3e7873bc6f0b6ca5317e98f8822ac364a3c45925418738373cfe",
+            "fee": 1412000, "blockNumber": 88718728, "blockTimeStamp": 1796830776000,
+            "receipt": {"energy_usage": 130285, "energy_usage_total": 130285, "net_fee": 412000, "result": "SUCCESS"}})"), usdtId);
+        QVERIFY(info && info->found && !info->failed);
+        QCOMPARE(info->fee, qint64(1412000));
+        QCOMPARE(info->block, quint64(88718728));
+        QCOMPARE(info->time.toMSecsSinceEpoch(), qint64(1796830776000));
+        const auto trx = parseTransactionInfo(json(R"({"id": "fda850ab0b225256c777c02dc9cc5f52511606cede81dd2b7388ff3cae4b6e34",
+            "fee": 267000, "blockNumber": 88718750, "blockTimeStamp": 1796830842000, "contractResult": [""], "receipt": {"net_fee": 267000}})"), trxTxid);
+        QVERIFY(trx && trx->found && !trx->failed);   // no receipt result: a plain transfer
+        const auto outOfEnergy = parseTransactionInfo(json(R"({"id": "9e9b57dcbd5a3e7873bc6f0b6ca5317e98f8822ac364a3c45925418738373cfe",
+            "fee": 15000000, "blockNumber": 88718728, "blockTimeStamp": 1796830776000, "result": "FAILED",
+            "receipt": {"energy_fee": 15000000, "result": "OUT_OF_ENERGY"}})"), usdtId);
+        QVERIFY(outOfEnergy && outOfEnergy->failed);
+        const auto pending = parseTransactionInfo({}, usdtId);
+        QVERIFY(pending && !pending->found);
+        QVERIFY(!parseTransactionInfo(json(R"({"id": "aa", "blockNumber": 1, "blockTimeStamp": 1})"), usdtId));   // another transaction
+    }
+
+    void history() {
+        // The account's page: delegations (left out) and one USDT send (its fee kept).
+        const auto page = parseTransactions(dataFile("transactions.json"), recorded);
+        QVERIFY(page);
+        QVERIFY(page->transfers.isEmpty());
+        QCOMPARE(page->fees.size(), 1);
+        QCOMPARE(page->fees.value(hex("0e7f6cffc17ffbef4f64fef6e67432dc05e5a4b27be7e719ff47fa95280dcc1b")), qint64(1412000));
+        QVERIFY(page->next.startsWith("https://api.trongrid.io/v1/accounts/TFhZsg"));
+        // A TRX transfer, as TronGrid lists it (the 1.5 TRX one of the block).
+        const QJsonObject trx = json(R"({"success": true, "data": [{"txID": "fda850ab0b225256c777c02dc9cc5f52511606cede81dd2b7388ff3cae4b6e34",
+            "blockNumber": 88718750, "block_timestamp": 1796830842000, "ret": [{"contractRet": "SUCCESS", "fee": 267000}],
+            "raw_data": {"contract": [{"type": "TransferContract", "parameter": {"value": {"amount": 1500000,
+            "owner_address": "4107e8e046bcfe4098541b8a34ce2f9fd3fc708e63", "to_address": "414cb9c601b9439183cedc5c35eebf77aba19260f0"}}}]}}]})");
+        const auto sent = parseTransactions(trx, hex("4107e8e046bcfe4098541b8a34ce2f9fd3fc708e63"));
+        QCOMPARE(sent->transfers.size(), 1);
+        const HistoryEntry &out = sent->transfers.first();
+        QVERIFY(!out.incoming && out.amount == 1500000 && out.fee == 267000 && !out.failed);
+        QCOMPARE(out.asset, QString("TRX"));
+        QCOMPARE(out.counterparty, hex("414cb9c601b9439183cedc5c35eebf77aba19260f0"));
+        QCOMPARE(out.block, quint64(88718750));
+        const auto received = parseTransactions(trx, hex("414cb9c601b9439183cedc5c35eebf77aba19260f0"));
+        QVERIFY(received->transfers.first().incoming && received->transfers.first().fee == 0);
+        QVERIFY(parseTransactions(trx, recorded)->transfers.isEmpty());   // not ours
+        QVERIFY(!parseTransactions(json(R"({"success": false, "error": "rate limit"})"), recorded));
+
+        const auto tokens = parseTokenTransfers(dataFile("trc20.json"), recorded);
+        QVERIFY(tokens);
+        QCOMPARE(tokens->size(), 3);
+        QVERIFY(!tokens->at(0).incoming && tokens->at(0).amount == 116225400);
+        QCOMPARE(addressText(tokens->at(0).counterparty), QString("TQcnBdS9Rco3AryyfjsAaGY11NDFm7aYWR"));
+        QVERIFY(tokens->at(1).incoming && tokens->at(1).amount == 535000000);
+        QCOMPARE(tokens->at(1).asset, QString("USDT"));
+        QCOMPARE(tokens->at(1).time.toMSecsSinceEpoch(), qint64(1796831169000));
+        // Another token sent to us (spam): left out.
+        const auto spam = parseTokenTransfers(json(R"({"success": true, "data": [{"transaction_id": "0e7f6cffc17ffbef4f64fef6e67432dc05e5a4b27be7e719ff47fa95280dcc1b",
+            "token_info": {"symbol": "USDT", "address": "TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj", "decimals": 6},
+            "block_timestamp": 1796831250000, "from": "TQcnBdS9Rco3AryyfjsAaGY11NDFm7aYWR", "to": "TFhZsgAZrgxKLEawGe7baCGaSuc6hndMsK",
+            "type": "Transfer", "value": "1000000"}]})"), recorded);
+        QVERIFY(spam && spam->isEmpty());
     }
 };
 
