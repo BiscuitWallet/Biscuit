@@ -400,6 +400,155 @@ QString assetLabel(const QString &ticker) {
     return asset ? QString("%1 (on %2)").arg(asset->symbol, asset->network->name) : ticker;
 }
 
+namespace {
+    // Asks the password if the file is locked: which assets it holds is
+    // encrypted too. False if cancelled or wrong.
+    bool unlockForAsset(CoinVault *vault, const QString &title, QWidget *parent) {
+        if (!vault->exists() || vault->isUnlocked()) {
+            return true;
+        }
+        bool ok = false;
+        const QString password = QInputDialog::getText(parent, title, "Password of this wallet:", QLineEdit::Password, {}, &ok);
+        if (!ok) {
+            return false;
+        }
+        QString error;
+        if (!vault->unlock(password, &error)) {
+            QMessageBox::warning(parent, title, error);
+            return false;
+        }
+        return true;
+    }
+
+    // What choosing a network means for an asset, in a line.
+    QString networkChoiceText(const eth::Asset &asset) {
+        const bool arbitrum = asset.network == &eth::arbitrumOne();
+        if (asset.symbol == "ETH") {
+            return arbitrum ? QString("Arbitrum One: sends cost a fraction of a cent. Pays the fees of USDT and USDC on Arbitrum.")
+                            : QString("Ethereum");
+        }
+        return arbitrum ? QString("Arbitrum One: sends cost a fraction of a cent, paid in ETH on Arbitrum (added with it).")
+                        : QString("Ethereum (ERC-20): sends cost a few cents, more when the network is busy, paid in ETH.");
+    }
+}
+
+bool addAssetGroupToWallet(CoinVault *vault, const QString &symbol, QWidget *parent) {
+    if (!vault) {
+        return false;
+    }
+    if (symbol == ethereum().ticker || !eth::assetSymbols().contains(symbol)) {
+        return addAssetToWallet(vault, symbol, parent);
+    }
+    if (!unlockForAsset(vault, symbol, parent)) {
+        return false;
+    }
+    // The networks not shown yet: the user ticks the one the sender uses.
+    QList<const eth::Asset *> missing;
+    for (const eth::Asset *asset : eth::assetsOfSymbol(symbol)) {
+        if (vault->assetState(asset->id) != CoinVault::CoinState::Ready) missing << asset;
+    }
+    if (missing.isEmpty()) {
+        return true;
+    }
+    const bool withEthereum = !vault->hasCoin(ethereum());
+    QDialog dialog(parent);
+    dialog.setWindowTitle(QString("Add %1").arg(symbol));
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *title = new QLabel(withEthereum ? QString("Add %1? It uses your Ethereum wallet, which is added with it.").arg(symbol)
+                                          : QString("Add %1 to this wallet?").arg(symbol), &dialog);
+    title->setWordWrap(true);
+    layout->addWidget(title);
+    auto *intro = new QLabel(QString("%1 exists on several networks. Tick the one you will receive it on: when "
+                                     "withdrawing from an exchange, choose that same network. You can add another "
+                                     "network later, in the %1 tab.").arg(symbol), &dialog);
+    intro->setWordWrap(true);
+    layout->addWidget(intro);
+    QList<QPair<QCheckBox *, QString>> checks;
+    for (const eth::Asset *asset : missing) {
+        auto *check = new QCheckBox(networkChoiceText(*asset), &dialog);
+        layout->addWidget(check);
+        checks.append({check, asset->id});
+    }
+    auto *note = new QLabel(QString("Every network uses the same address as your Ethereum wallet. %1 sent on Tron is "
+                                    "lost; on a network not added here, it does not show in Biscuit.").arg(symbol), &dialog);
+    note->setWordWrap(true);
+    note->setStyleSheet("color: gray;");
+    layout->addWidget(note);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, &dialog);
+    auto *add = buttons->addButton(QString("Add %1").arg(symbol), QDialogButtonBox::AcceptRole);
+    add->setEnabled(false);   // a network must be chosen, never guessed
+    for (const auto &[check, id] : checks) {
+        QObject::connect(check, &QCheckBox::toggled, &dialog, [add, checks] {
+            add->setEnabled(std::any_of(checks.begin(), checks.end(), [](const auto &c) { return c.first->isChecked(); }));
+        });
+    }
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    if (dialog.exec() != QDialog::Accepted) {
+        return false;
+    }
+    if (withEthereum && !addCoinToWallet(vault, ethereum(), parent)) {
+        return false;
+    }
+    QStringList ids;
+    for (const auto &[check, id] : checks) {
+        if (check->isChecked()) ids << id;
+    }
+    QString error;
+    if (!vault->setAssetsEnabled(ids, true, &error)) {
+        QMessageBox::warning(parent, QString("Add %1").arg(symbol), error);
+        return false;
+    }
+    return true;
+}
+
+bool confirmRemoveAssets(CoinVault *vault, const QStringList &assetIds, QWidget *parent) {
+    if (!vault || assetIds.isEmpty()) {
+        return false;
+    }
+    const eth::Asset *first = eth::findAsset(assetIds.first());
+    if (!first) {
+        return false;
+    }
+    // One network ("USDT (Arbitrum)"), or the asset on all of them ("USDT").
+    const QString name = assetIds.size() == 1 ? eth::assetName(assetIds.first()) : first->symbol;
+    QStringList held;
+    for (const QString &id : assetIds) {
+        const eth::Asset *asset = eth::findAsset(id);
+        const eth::u128 amount = asset ? vault->ethereumBalance(id) : 0;
+        if (amount > 0) held << QString("%1 %2").arg(eth::formatAmount(amount, asset->decimals), eth::assetName(id));
+    }
+    QString text = QString("%1 is no longer shown in this wallet. The Ethereum wallets stay, and so does any %1 on "
+                           "their addresses: add it again to see it.").arg(name);
+    const bool arbitrumEth = std::any_of(assetIds.begin(), assetIds.end(), [](const QString &id) {
+        const eth::Asset *a = eth::findAsset(id);
+        return a && a->network == &eth::arbitrumOne() && a->symbol == "ETH";
+    });
+    if (arbitrumEth) {
+        text += " USDT and USDC on Arbitrum, whose fees it pays, are no longer shown either.";
+    }
+    if (!held.isEmpty()) {
+        text = QString("Your Ethereum wallets hold %1. ").arg(held.join(", ")) + text;
+    }
+    QMessageBox box(parent);
+    box.setWindowTitle(QString("Remove %1").arg(name));
+    box.setIcon(QMessageBox::Question);
+    box.setText(QString("Remove %1 from Biscuit?").arg(name));
+    box.setInformativeText(text);
+    box.setStandardButtons(QMessageBox::Yes | QMessageBox::Cancel);
+    box.setDefaultButton(QMessageBox::Cancel);
+    if (box.exec() != QMessageBox::Yes) {
+        return false;
+    }
+    QString error;
+    if (!vault->setAssetsEnabled(assetIds, false, &error)) {
+        Utils::showError(parent, QString("Unable to remove %1").arg(name), error);
+        return false;
+    }
+    return true;
+}
+
 bool addAssetToWallet(CoinVault *vault, const QString &ticker, QWidget *parent) {
     const CoinParams *params = coinOfTicker(ticker);
     if (!vault || !params) {
@@ -409,17 +558,8 @@ bool addAssetToWallet(CoinVault *vault, const QString &ticker, QWidget *parent) 
         return addCoinToWallet(vault, *params, parent);
     }
     // A token: open the wallet first if it is locked, to know what is in it.
-    if (vault->exists() && !vault->isUnlocked()) {
-        bool ok = false;
-        const QString password = QInputDialog::getText(parent, ticker, "Password of this wallet:", QLineEdit::Password, {}, &ok);
-        QString error;
-        if (!ok) {
-            return false;
-        }
-        if (!vault->unlock(password, &error)) {
-            QMessageBox::warning(parent, ticker, error);
-            return false;
-        }
+    if (!unlockForAsset(vault, ticker, parent)) {
+        return false;
     }
     if (vault->assetState(ticker) == CoinVault::CoinState::Ready) {
         return true;

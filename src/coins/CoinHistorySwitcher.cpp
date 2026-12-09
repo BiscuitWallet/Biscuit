@@ -95,15 +95,16 @@ CoinHistorySwitcher::CoinHistorySwitcher(Wallet *wallet, QWidget *moneroPage, QW
         pageLayout->addWidget(tree);
         m_pages->addWidget(page);
     }
-    // Ethereum, its tokens, then Arbitrum: one page each, same order as the tabs.
-    for (const eth::Asset &asset : eth::allAssets()) {
+    // Ethereum, then its tokens: one page each, same order as the tabs, with
+    // every network in it ("USDT (Arbitrum)" in the coin column).
+    for (const QString &symbol : eth::assetSymbols()) {
         auto *tree = makeTree(false);
-        m_ethTrees.insert(asset.id, tree);
+        m_ethTrees.insert(symbol, tree);
         auto *page = new QWidget(m_pages);
         auto *pageLayout = new QVBoxLayout(page);
         pageLayout->setContentsMargins(0, 0, 0, 0);
         auto *bar = new CoinWalletBar(m_vault, ethereum(), page);
-        bar->setAsset(asset.id);
+        bar->setAssetGroup(symbol);
         pageLayout->addWidget(bar);
         pageLayout->addWidget(tree);
         m_pages->addWidget(page);
@@ -237,7 +238,7 @@ void CoinHistorySwitcher::fillEthereumTrees() {
         const EthWallet *wallet = entry.on(*network);
         for (const eth::HistoryEntry &e : wallet->history()) {
             const QString id = eth::assetId(*network, e.asset);   // "USDT.ARB"…
-            QTreeWidget *page = m_ethTrees.value(id);
+            QTreeWidget *page = m_ethTrees.value(e.asset);           // the USDT tab: every network
             const bool shown = m_vault->assetState(id) == CoinVault::CoinState::Ready
                                || e.amount > 0;   // a token not added, but received: still money
             if (!page || !shown) {
@@ -341,6 +342,10 @@ void CoinHistorySwitcher::refresh() {
         severalWallets = severalWallets || m_vault->wallets(*params).size() > 1;
     }
     fillEthereumTrees();
+    // Which network, in an asset's tab, once it is on several.
+    for (auto it = m_ethTrees.begin(); it != m_ethTrees.end(); ++it) {
+        it.value()->setColumnHidden(ColCoin, !m_vault->isUnlocked() || m_vault->enabledAssets(it.key()).size() < 2);
+    }
     fillSolanaTree();
     m_all->setColumnHidden(ColWallet, !(m_vault->isUnlocked()
                                         && (severalWallets

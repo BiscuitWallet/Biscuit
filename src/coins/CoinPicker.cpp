@@ -136,11 +136,13 @@ void addWalletCoins(CoinPicker *picker, bool accounts, bool tokens) {
     picker->addCoin(icons()->icon("litecoin.png"), "Litecoin", litecoin().ticker);
     picker->addCoin(icons()->icon("dogecoin.png"), "Dogecoin", dogecoin().ticker);
     if (accounts) {
-        // The tokens and Arbitrum get their own tabs: they are what people send.
+        // The tokens get their own tabs: they are what people send. One tab
+        // per asset, its networks inside (NetworkPicker): "Ethereum" holds
+        // ETH on every network, "USDT" USDT on every network.
         picker->addCoin(PixelIcons::icon("ethereum"), "Ethereum", coins::ethereum().ticker);
-        for (const eth::Asset &asset : eth::allAssets()) {
-            if (tokens && asset.id != coins::ethereum().ticker) {
-                picker->addCoin(ethereumAssetIcon(asset.id), eth::assetName(asset.id), asset.id);
+        for (const QString &symbol : eth::assetSymbols()) {
+            if (tokens && symbol != coins::ethereum().ticker) {
+                picker->addCoin(ethereumAssetIcon(symbol), symbol, symbol);
             }
         }
         picker->addCoin(PixelIcons::icon("solana"), "Solana", coins::solana().ticker);
@@ -151,6 +153,15 @@ QIcon ethereumAssetIcon(const QString &assetId) {
     const eth::Asset *asset = eth::findAsset(assetId);
     const QString symbol = asset ? asset->symbol : assetId;
     return PixelIcons::icon(symbol == "USDT" ? "tether" : symbol == "USDC" ? "usdc" : "ethereum");
+}
+
+QStringList addableTabs() {
+    QStringList list;
+    for (const CoinParams *params : walletCoins()) list << params->ticker;
+    for (const QString &symbol : eth::assetSymbols()) {
+        if (!list.contains(symbol)) list << symbol;
+    }
+    return list;
 }
 
 QStringList addableTickers() {
@@ -179,7 +190,7 @@ void showWalletCoins(CoinPicker *picker, CoinVault *vault, bool addButton) {
                 continue;
             }
             // While locked, which coins the wallet holds is not known: shown.
-            const bool held = guard->assetState(ticker) != CoinVault::CoinState::NotAdded;
+            const bool held = guard->tabState(ticker) != CoinVault::CoinState::NotAdded;
             missing = missing || !held;
             coins += held;
             if (!held && picker->currentIndex() == i) {
@@ -195,8 +206,9 @@ void showWalletCoins(CoinPicker *picker, CoinVault *vault, bool addButton) {
             picker->setCoinVisible(all, coins >= 2);
         }
         // Any coin or token not added, even one without a page in this tab.
-        for (const QString &ticker : addableTickers()) {
-            missing = missing || guard->assetState(ticker) == CoinVault::CoinState::NotAdded;
+        // A token on one network only: its other networks are added in its tab.
+        for (const QString &ticker : addableTabs()) {
+            missing = missing || guard->tabState(ticker) == CoinVault::CoinState::NotAdded;
         }
         picker->setAddVisible(addButton && missing);
         picker->setVisible(addButton || coins > 1);
@@ -216,12 +228,14 @@ void showWalletCoins(CoinPicker *picker, CoinVault *vault, bool addButton) {
         // Every coin not added yet, even one this tab has no page for: it is
         // added to the wallet all the same, and shown here if it has a page.
         QMenu menu(picker);
-        for (const QString &ticker : addableTickers()) {
-            if (guard->assetState(ticker) != CoinVault::CoinState::NotAdded) {
+        for (const QString &ticker : addableTabs()) {
+            if (guard->tabState(ticker) != CoinVault::CoinState::NotAdded) {
                 continue;
             }
-            menu.addAction(QString("Add %1…").arg(assetLabel(ticker)), picker, [picker, guard, ticker] {
-                if (guard && addAssetToWallet(guard, ticker, picker->window())) {
+            // A token by its name alone: its networks are chosen next.
+            const bool token = eth::assetSymbols().contains(ticker) && ticker != coins::ethereum().ticker;
+            menu.addAction(QString("Add %1…").arg(token ? ticker : assetLabel(ticker)), picker, [picker, guard, ticker] {
+                if (guard && addAssetGroupToWallet(guard, ticker, picker->window())) {
                     const int index = picker->indexOf(ticker);
                     if (index >= 0) picker->setCurrentIndex(index);
                 }

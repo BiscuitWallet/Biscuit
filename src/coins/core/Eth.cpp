@@ -531,6 +531,25 @@ QString assetName(const QString &id) {
     return a->network == &mainnet() ? a->symbol : QString("%1 (%2)").arg(a->symbol, a->network->name);
 }
 
+const QStringList &assetSymbols() {
+    static const QStringList list = [] {
+        QStringList symbols;
+        for (const Asset &a : allAssets()) {
+            if (!symbols.contains(a.symbol)) symbols << a.symbol;
+        }
+        return symbols;
+    }();
+    return list;
+}
+
+QList<const Asset *> assetsOfSymbol(const QString &symbol) {
+    QList<const Asset *> list;
+    for (const Network *n : networks()) {
+        if (const Asset *a = findAsset(assetId(*n, symbol))) list << a;
+    }
+    return list;
+}
+
 QByteArray erc20TransferData(const QByteArray &to, u128 amount) {
     return transferSelector + word(to) + word(minimalBytes(amount));
 }

@@ -35,6 +35,9 @@ public:
     void setAddVisible(bool visible);
     // Ethereum: the asset whose balance is shown ("ETH", "USDT", "USDC.ARB"…).
     void setAsset(const QString &asset);
+    // Ethereum: an asset on all the networks shown ("ETH", "USDT", "USDC"),
+    // as in its tab: the total, and each network when there are several.
+    void setAssetGroup(const QString &symbol);
 
 private:
     void rebuild();
@@ -42,7 +45,6 @@ private:
     QString format(quint64 amount) const;
     void rename(const QString &id, const QString &name);
     void confirmRemove(const QString &id, const QString &name, bool mainSeed);
-    void confirmRemoveToken();
 
     QPointer<CoinVault> m_vault;
     const CoinParams &m_params;
@@ -53,6 +55,7 @@ private:
     QString m_title = "Wallet:";
     bool m_addVisible = true;
     QString m_asset = "ETH";
+    QString m_groupSymbol;   // setAssetGroup, empty otherwise
 };
 
 }

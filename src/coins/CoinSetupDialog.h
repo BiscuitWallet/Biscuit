@@ -83,6 +83,12 @@ bool addCoinToWallet(CoinVault *vault, const CoinParams &params, QWidget *parent
 bool addAssetToWallet(CoinVault *vault, const QString &ticker, QWidget *parent);
 // Name in menus: "Bitcoin", "USDT (on Ethereum)", "USDT (on Arbitrum)"…
 QString assetLabel(const QString &ticker);
+// Adds an Ethereum asset by its tab ("USDT", "USDC"), asking which networks:
+// none is ticked beforehand. "ETH" adds Ethereum, like addAssetToWallet.
+bool addAssetGroupToWallet(CoinVault *vault, const QString &symbol, QWidget *parent);
+// Asks, then hides Ethereum assets ("USDT.ARB", or every network of USDT).
+// Coins on the addresses stay. True once removed.
+bool confirmRemoveAssets(CoinVault *vault, const QStringList &assetIds, QWidget *parent);
 
 // Shows a Bitcoin/Litecoin seed after asking the wallet password again: the
 // main seed, or with `id` the seed of an added wallet.

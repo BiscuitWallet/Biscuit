@@ -51,14 +51,18 @@ private:
 
 class CoinVault;
 
-// What "+" can add: BTC, LTC, DOGE, ETH, USDT, USDC, the same on Arbitrum, SOL.
+// Every asset on every network: BTC, LTC, DOGE, ETH, USDT, USDC, the same
+// on Arbitrum, SOL (the wizard's list).
 QStringList addableTickers();
+// What "+" can add, one per tab: BTC, LTC, DOGE, ETH, SOL, USDT, USDC (the
+// network is chosen when adding).
+QStringList addableTabs();
 // Icon of an Ethereum asset ("ETH", "USDT.ARB"…): that of its coin, whatever
 // the network.
 QIcon ethereumAssetIcon(const QString &assetId);
 // Monero, Bitcoin, Litecoin, Dogecoin and, where the page handles them, the account
-// coins: Ethereum and the other assets of its wallets, in eth::allAssets()
-// order (`tokens` false: Ethereum alone, e.g. for addresses, the same for
+// coins: Ethereum, then one tab per token ("USDT", "USDC", each on all its
+// networks; `tokens` false: Ethereum alone, e.g. for addresses, the same for
 // all), then Solana.
 void addWalletCoins(CoinPicker *picker, bool accounts = false, bool tokens = true);
 // Shows only the coins in this wallet (Monero always), and "All coins" only

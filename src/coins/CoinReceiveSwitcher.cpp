@@ -19,6 +19,7 @@
 #include "CoinSetupDialog.h"
 #include "CoinVault.h"
 #include "CoinWallet.h"
+#include "NetworkPicker.h"
 #include "qrcode/QrCode.h"
 #include "utils/Icons.h"
 #include "utils/Utils.h"
@@ -41,10 +42,10 @@ CoinReceiveSwitcher::CoinReceiveSwitcher(Wallet *wallet, QWidget *moneroPage, QW
     for (const CoinParams *params : electrumCoins()) {
         m_pages->addWidget(coinPage(*params));
     }
-    for (const eth::Asset &asset : eth::allAssets()) {
-        m_pages->addWidget(accountPage(ethereum(), asset.id));   // same order as the tabs
+    for (const QString &symbol : eth::assetSymbols()) {
+        m_pages->addWidget(assetPage(symbol));   // same order as the tabs
     }
-    m_pages->addWidget(accountPage(solana(), solana().ticker));
+    m_pages->addWidget(accountPage(solana(), solana().ticker, true));
     layout->addWidget(m_pages);
 
     connect(m_coin, &CoinPicker::currentIndexChanged, m_pages, &QStackedWidget::setCurrentIndex);
@@ -143,7 +144,35 @@ QWidget *CoinReceiveSwitcher::coinPage(const CoinParams &params) {
     return w.state;
 }
 
-QWidget *CoinReceiveSwitcher::accountPage(const CoinParams &params, const QString &asset) {
+QWidget *CoinReceiveSwitcher::assetPage(const QString &symbol) {
+    // The wallet buttons and the balance on all networks, then the network,
+    // then the address and what to know about that network.
+    auto *page = new QWidget(this);
+    auto *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(16);
+    auto *bar = new CoinWalletBar(m_vault, ethereum(), page);
+    bar->setAssetGroup(symbol);
+    layout->addWidget(bar);
+    auto *network = new NetworkPicker(m_vault, page);
+    network->setSymbol(symbol);
+    layout->addWidget(network);
+    auto *networks = new QStackedWidget(page);
+    QStringList ids;
+    for (const eth::Asset *asset : eth::assetsOfSymbol(symbol)) {
+        networks->addWidget(accountPage(ethereum(), asset->id, false));
+        ids << asset->id;
+    }
+    // Locked: the first page, which asks for the password.
+    auto show = [networks, ids](const QString &id) { networks->setCurrentIndex(qMax(0, int(ids.indexOf(id)))); };
+    connect(network, &NetworkPicker::currentAssetChanged, networks, show);
+    show(network->currentAsset());
+    layout->addWidget(networks);
+    layout->addStretch(1);   // everything at the top
+    return page;
+}
+
+QWidget *CoinReceiveSwitcher::accountPage(const CoinParams &params, const QString &asset, bool withBar) {
     EthWidgets w;
     w.params = &params;
     w.asset = asset;
@@ -212,17 +241,24 @@ QWidget *CoinReceiveSwitcher::accountPage(const CoinParams &params, const QStrin
     QLineEdit *address = w.address;
     connect(copy, &QPushButton::clicked, this, [address] { Utils::copyToClipboard(address->text()); });
 
-    // Wallet buttons ([Main] [Ethereum 2] [Add wallet]) and this asset's balance.
-    auto *withBar = new QWidget(w.state);
-    auto *withBarLayout = new QVBoxLayout(withBar);
-    withBarLayout->setContentsMargins(0, 0, 0, 0);
-    withBarLayout->setSpacing(16);
-    auto *bar = new CoinWalletBar(m_vault, params, withBar);
+    if (!withBar) {
+        // In an asset's tab, under its wallet buttons and networks.
+        page->setParent(w.state);
+        w.state->addWidget(page);
+        m_eth.append(w);
+        return w.state;
+    }
+    // Wallet buttons ([Main] [Solana 2] [Add wallet]) and the balance.
+    auto *barPage = new QWidget(w.state);
+    auto *barLayout = new QVBoxLayout(barPage);
+    barLayout->setContentsMargins(0, 0, 0, 0);
+    barLayout->setSpacing(16);
+    auto *bar = new CoinWalletBar(m_vault, params, barPage);
     bar->setAsset(asset);
-    withBarLayout->addWidget(bar);
-    withBarLayout->addWidget(page);
-    withBarLayout->addStretch(1);   // everything at the top
-    w.state->addWidget(withBar);
+    barLayout->addWidget(bar);
+    barLayout->addWidget(page);
+    barLayout->addStretch(1);   // everything at the top
+    w.state->addWidget(barPage);
 
     m_eth.append(w);
     return w.state;

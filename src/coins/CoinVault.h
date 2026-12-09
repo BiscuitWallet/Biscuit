@@ -93,6 +93,15 @@ public:
     // Arbitrum hides them too. Arbitrum is only contacted while shown.
     bool setTokenEnabled(const QString &symbol, bool enabled, QString *error);
     QStringList enabledTokens() const { return m_tokens; }
+    // A tab of the coin pickers: a coin ticker, or an Ethereum asset on all
+    // its networks ("ETH", "USDT", "USDC"): Ready when it is on at least one.
+    CoinState tabState(const QString &ticker) const;
+    // The networks of an asset shown in this wallet ("USDT" -> "USDT",
+    // "USDT.ARB"), in eth::networks() order.
+    QStringList enabledAssets(const QString &symbol) const;
+    // Shows or hides an asset on every network at once ("USDT": USDT and
+    // USDT.ARB), the way setTokenEnabled does for one of them.
+    bool setAssetsEnabled(const QStringList &assetIds, bool enabled, QString *error);
 
     // Coins on the main seed, e.g. "Bitcoin and Litecoin" (every coin while locked).
     QString mainSeedCoinsText() const;

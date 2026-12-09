@@ -454,6 +454,34 @@ CoinVault::CoinState CoinVault::assetState(const QString &ticker) const {
     return m_tokens.contains(ticker) ? CoinState::Ready : CoinState::NotAdded;   // a token on Ethereum
 }
 
+CoinVault::CoinState CoinVault::tabState(const QString &ticker) const {
+    if (!eth::assetSymbols().contains(ticker) || ticker == coins::ethereum().ticker) {
+        return assetState(ticker);
+    }
+    const CoinState state = coinState(coins::ethereum());
+    if (state != CoinState::Ready) {
+        return state;
+    }
+    return enabledAssets(ticker).isEmpty() ? CoinState::NotAdded : CoinState::Ready;
+}
+
+QStringList CoinVault::enabledAssets(const QString &symbol) const {
+    QStringList ids;
+    for (const eth::Asset *asset : eth::assetsOfSymbol(symbol)) {
+        if (assetState(asset->id) == CoinState::Ready) ids << asset->id;
+    }
+    return ids;
+}
+
+bool CoinVault::setAssetsEnabled(const QStringList &assetIds, bool enabled, QString *error) {
+    for (const QString &id : assetIds) {
+        if (id != coins::ethereum().ticker && !setTokenEnabled(id, enabled, error)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool CoinVault::setTokenEnabled(const QString &symbol, bool enabled, QString *error) {
     if (!m_session) {
         if (error) *error = "This wallet is locked";

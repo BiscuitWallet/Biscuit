@@ -166,6 +166,13 @@ QString assetId(const Network &network, const QString &symbol);
 // "USDT" on Ethereum, "USDT (Arbitrum)" elsewhere.
 QString assetName(const QString &id);
 
+// One tab per asset, whatever the network: "ETH", "USDT", "USDC", in
+// allAssets() order. Each tab has its networks inside it.
+const QStringList &assetSymbols();
+// The asset on every network that has it, in networks() order: "USDT" ->
+// "USDT", "USDT.ARB".
+QList<const Asset *> assetsOfSymbol(const QString &symbol);
+
 QByteArray erc20TransferData(const QByteArray &to, u128 amount);
 QByteArray erc20BalanceOfData(const QByteArray &owner);
 // Recipient and amount of transfer() call data, if that is what it is.

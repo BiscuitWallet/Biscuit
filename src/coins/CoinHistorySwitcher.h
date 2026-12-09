@@ -41,7 +41,7 @@ private:
     QStackedWidget *m_pages;
     QTreeWidget *m_all;
     QHash<QString, QTreeWidget *> m_coinTrees;   // "BTC", "LTC", "DOGE"
-    QHash<QString, QTreeWidget *> m_ethTrees;   // "ETH", "USDT", "USDC.ARB"…
+    QHash<QString, QTreeWidget *> m_ethTrees;   // "ETH", "USDT", "USDC": every network
     QTreeWidget *m_sol;
 };
 

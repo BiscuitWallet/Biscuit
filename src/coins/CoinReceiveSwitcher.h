@@ -32,9 +32,13 @@ public:
 
 private:
     QWidget *coinPage(const CoinParams &params);
-    // Ethereum's assets ("ETH", "USDT", "USDC") or Solana ("SOL"): one
-    // address, whatever the asset.
-    QWidget *accountPage(const CoinParams &params, const QString &asset);
+    // The tab of an Ethereum asset ("ETH", "USDT", "USDC"): its networks,
+    // each with an accountPage.
+    QWidget *assetPage(const QString &symbol);
+    // One of Ethereum's assets ("ETH", "USDT.ARB"…) or Solana ("SOL"): one
+    // address, whatever the asset. `withBar`: the wallet buttons above it
+    // (Solana; an Ethereum asset has them in its tab, above the networks).
+    QWidget *accountPage(const CoinParams &params, const QString &asset, bool withBar);
     void refresh();
     void refreshAccounts();
     CoinWallet *coin(const CoinParams &params) const;
@@ -57,7 +61,7 @@ private:
 
     struct EthWidgets {
         const CoinParams *params = nullptr;   // Ethereum or Solana
-        QString asset;                     // "ETH", "USDT", "USDC.ARB", "SOL"…: one tab each
+        QString asset;                     // "ETH", "USDT", "USDC.ARB", "SOL"…: one page each
         QStackedWidget *state = nullptr;   // 0 = not added or locked, 1 = address
         QLabel *setupText = nullptr;
         QPushButton *setupButton = nullptr;

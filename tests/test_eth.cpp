@@ -302,6 +302,15 @@ private slots:
         QCOMPARE(assetName("ETH.ARB"), QString("ETH (Arbitrum)"));
     }
 
+    void assetSymbols_() {
+        QCOMPARE(assetSymbols(), (QStringList{"ETH", "USDT", "USDC"}));
+        QStringList ids;
+        for (const Asset *a : assetsOfSymbol("USDT")) ids << a->id;
+        QCOMPARE(ids, (QStringList{"USDT", "USDT.ARB"}));
+        QCOMPARE(assetsOfSymbol("ETH").size(), 2);
+        QVERIFY(assetsOfSymbol("BTC").isEmpty());
+    }
+
     void arbitrumTransaction() {
         // Chain 42161 is signed into the transaction (RLP 0x82a4b1) and read
         // back: a signature for Arbitrum is not valid on Ethereum.

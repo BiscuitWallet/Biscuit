@@ -8,7 +8,7 @@
 
 class QComboBox;
 class QLabel;
-namespace biscuit::coins { class CoinPicker; class CoinSendController; struct CoinParams; }
+namespace biscuit::coins { class CoinPicker; class CoinSendController; class NetworkPicker; struct CoinParams; }
 
 class Wallet;
 
@@ -74,7 +74,9 @@ private:
     QWidget *m_coinSelectionRow = nullptr;
     QLabel *m_coinSelection = nullptr;
     QLabel *m_coinUnit = nullptr;
-    QString m_asset;                                      // Ethereum: "ETH", "USDT", "USDC.ARB"… (the tab)
+    QString m_asset;                                      // Ethereum: "ETH", "USDT", "USDC.ARB"… (tab + network)
+    QString m_assetTab;                                   // Ethereum: the tab, "ETH", "USDT", "USDC"
+    biscuit::coins::NetworkPicker *m_networkPicker = nullptr;
     QLabel *m_coinFeeTitle = nullptr;
     QComboBox *m_coinFee = nullptr;
     QLabel *m_coinFeeRate = nullptr;

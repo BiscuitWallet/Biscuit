@@ -59,6 +59,28 @@ namespace {
         return asset && entry.eth ? entry.on(*asset->network) : nullptr;
     }
 
+    // An asset on the networks shown ("USDT": USDT and USDT.ARB), in one
+    // wallet: the total, then each network when there are several.
+    QString groupText(CoinVault *vault, const CoinVault::Entry &entry, const QString &symbol, bool detail) {
+        const QStringList ids = vault->enabledAssets(symbol);
+        eth::u128 total = 0;
+        int decimals = 0;
+        QStringList parts;
+        for (const QString &id : ids) {
+            const eth::Asset *asset = eth::findAsset(id);
+            const EthWallet *wallet = walletOf(entry, id);
+            const eth::u128 amount = wallet ? wallet->balance(symbol) : 0;
+            total += amount;
+            decimals = asset->decimals;
+            parts << QString("%1 on %2").arg(eth::formatAmount(amount, asset->decimals), asset->network->name);
+        }
+        QString text = QString("%1 %2").arg(eth::formatAmount(total, decimals), symbol);
+        if (detail && ids.size() > 1) {
+            text += QString(" (%1)").arg(parts.join(" · "));
+        }
+        return text;
+    }
+
     // An Ethereum wallet: the asset of the tab ("ETH", "USDT", "USDT.ARB"…).
     QString entryText(const CoinVault::Entry &entry, const CoinParams &params, const QString &asset = "ETH") {
         return entry.eth ? ethereumText(walletOf(entry, asset), asset)
@@ -78,8 +100,30 @@ void CoinWalletBar::updateBalances() {
         const int i = m_group->id(b);
         if (i >= 0 && i < entries.size()) {
             // The name only: the selected wallet's balance is on the right.
-            b->setToolTip(entryText(entries.at(i), m_params, m_asset));
+            b->setToolTip(!m_groupSymbol.isEmpty() && entries.at(i).eth ? groupText(m_vault, entries.at(i), m_groupSymbol, true)
+                                                                         : entryText(entries.at(i), m_params, m_asset));
         }
+    }
+    if (m_params.ethereum && !m_groupSymbol.isEmpty()) {
+        QString text;
+        bool synchronizing = false;
+        const QString selected = m_vault->selectedId(m_params);
+        for (const auto &entry : entries) {
+            if (entry.id != selected || !entry.eth) continue;
+            text = QString("Balance: <b>%1</b>").arg(groupText(m_vault, entry, m_groupSymbol, false));
+            const QString all = groupText(m_vault, entry, m_groupSymbol, true);
+            const QString total = groupText(m_vault, entry, m_groupSymbol, false);
+            if (all != total) text += all.mid(total.size());   // " (3 on Ethereum · 2 on Arbitrum)"
+            for (const QString &id : m_vault->enabledAssets(m_groupSymbol)) {
+                const EthWallet *wallet = walletOf(entry, id);
+                synchronizing = synchronizing || (wallet && wallet->status() != EthWallet::Status::Synchronized);
+            }
+        }
+        if (synchronizing) {
+            text += " · <span style=\"color: gray;\">Synchronizing…</span>";
+        }
+        m_balance->setText(text);
+        return;
     }
     if (m_params.ethereum) {
         const EthWallet *eth = m_vault->evmWallet(m_asset);
@@ -126,9 +170,21 @@ void CoinWalletBar::setAddVisible(bool visible) {
 }
 
 void CoinWalletBar::setAsset(const QString &asset) {
-    if (asset != m_asset) {
+    if (!m_groupSymbol.isEmpty()) {
+        m_groupSymbol.clear();
+        m_asset = asset;
+        rebuild();
+    } else if (asset != m_asset) {
         m_asset = asset;
         updateBalances();
+    }
+}
+
+void CoinWalletBar::setAssetGroup(const QString &symbol) {
+    if (symbol != m_groupSymbol) {
+        m_groupSymbol = symbol;
+        m_asset = symbol;
+        rebuild();   // the remove action depends on it
     }
 }
 
@@ -166,7 +222,8 @@ void CoinWalletBar::rebuild() {
         button->setCheckable(true);
         button->setChecked(entry.id == selected);
         button->setAutoDefault(false);
-        button->setToolTip(entryText(entry, m_params, m_asset));
+        button->setToolTip(!m_groupSymbol.isEmpty() && entry.eth ? groupText(m_vault, entry, m_groupSymbol, true)
+                                                                 : entryText(entry, m_params, m_asset));
         m_group->addButton(button, i);
         m_layout->addWidget(button);
         const QString id = entry.id;
@@ -187,9 +244,16 @@ void CoinWalletBar::rebuild() {
             menu.addSeparator();
             menu.addAction("Rename…", [this, id, name] { rename(id, name); });
             menu.addAction("Show seed…", [this, id, mainSeed] { showCoinSeed(m_vault, this, mainSeed ? QString() : id); });
-            if (m_params.ethereum && m_asset != "ETH") {
-                // A token or Arbitrum tab: hides it, the Ethereum wallet stays.
-                menu.addAction(QString("Remove %1 from Biscuit…").arg(eth::assetName(m_asset)), [this] { confirmRemoveToken(); });
+            if (m_params.ethereum && !m_groupSymbol.isEmpty() && m_groupSymbol != "ETH") {
+                // A token tab: hides it on every network, the Ethereum wallet stays.
+                menu.addAction(QString("Remove %1 from Biscuit…").arg(m_groupSymbol), [this] {
+                    confirmRemoveAssets(m_vault, m_vault->enabledAssets(m_groupSymbol), this);
+                });
+            } else if (m_params.ethereum && m_groupSymbol.isEmpty() && m_asset != "ETH") {
+                // One asset on one network: hides it, the Ethereum wallet stays.
+                menu.addAction(QString("Remove %1 from Biscuit…").arg(eth::assetName(m_asset)), [this] {
+                    confirmRemoveAssets(m_vault, {m_asset}, this);
+                });
             } else {
                 menu.addAction(QString("Remove \"%1\"…").arg(name), [this, id, name, mainSeed] { confirmRemove(id, name, mainSeed); });
             }
@@ -232,37 +296,6 @@ void CoinWalletBar::rename(const QString &id, const QString &name) {
     QString error;
     if (!m_vault->renameWallet(id, newName, &error)) {
         QMessageBox::warning(this, QString("Rename %1 wallet").arg(m_params.name), error);
-    }
-}
-
-void CoinWalletBar::confirmRemoveToken() {
-    const eth::Asset *asset = eth::findAsset(m_asset);
-    if (!asset) {
-        return;
-    }
-    const QString name = eth::assetName(m_asset);
-    const eth::u128 held = m_vault->ethereumBalance(m_asset);
-    QString text = QString("%1 is no longer shown in this wallet. The Ethereum wallets stay, and so does any %1 on "
-                           "their addresses: add %1 again with + to see it.").arg(name);
-    if (asset->network == &eth::arbitrumOne() && asset->symbol == "ETH") {
-        text += " USDT and USDC on Arbitrum, whose fees it pays, are no longer shown either.";
-    }
-    if (held > 0) {
-        text = QString("Your Ethereum wallets hold %1 %2. ").arg(eth::formatAmount(held, asset->decimals), name) + text;
-    }
-    QMessageBox box(this);
-    box.setWindowTitle(QString("Remove %1").arg(name));
-    box.setIcon(QMessageBox::Question);
-    box.setText(QString("Remove %1 from Biscuit?").arg(name));
-    box.setInformativeText(text);
-    box.setStandardButtons(QMessageBox::Yes | QMessageBox::Cancel);
-    box.setDefaultButton(QMessageBox::Cancel);
-    if (box.exec() != QMessageBox::Yes) {
-        return;
-    }
-    QString error;
-    if (!m_vault->setTokenEnabled(m_asset, false, &error)) {
-        Utils::showError(this, QString("Unable to remove %1").arg(name), error);
     }
 }
 

@@ -12,6 +12,7 @@
 #include "coins/CoinPicker.h"
 #include "coins/CoinSendController.h"
 #include "coins/CoinWalletBar.h"
+#include "coins/NetworkPicker.h"
 #include "coins/core/CoinParams.h"
 #include "coins/CoinVault.h"
 #include "coins/CoinWallet.h"
@@ -109,6 +110,11 @@ SendWidget::SendWidget(Wallet *wallet, QWidget *parent)
     m_xmrBalance->setTextFormat(Qt::RichText);
     xmrLayout->addWidget(m_xmrBalance);
     ui->formLayout->insertRow(1 + m_walletBars.size(), m_xmrBalanceRow);
+    // An Ethereum asset's network, under its wallet: chosen, never guessed
+    // from the address (the same 0x address on every network).
+    m_networkPicker = new biscuit::coins::NetworkPicker(vault, this);
+    ui->formLayout->insertRow(2 + m_walletBars.size(), m_networkPicker);
+    connect(m_networkPicker, &biscuit::coins::NetworkPicker::currentAssetChanged, this, &SendWidget::updateCoinMode);
     connect(m_wallet, &Wallet::balanceUpdated, this, &SendWidget::updateXmrBalance);
     updateXmrBalance();
     connect(m_coinPicker, &biscuit::coins::CoinPicker::currentIndexChanged, this, &SendWidget::updateCoinMode);
@@ -206,14 +212,27 @@ void SendWidget::updateCoinMode() {
     const bool coinMode = m_coin != nullptr;
     const bool ethereum = coinMode && m_coin->ethereum;
     const bool solana = coinMode && m_coin->solana;
-    m_asset = ethereum ? ticker : QString();
+    // The tab is the asset ("USDT"), the network picker says which one
+    // ("USDT.ARB"). A new tab starts where the money is.
+    {
+        // Another coin: no symbol, so that it stays hidden whatever changes.
+        const QSignalBlocker blocker(m_networkPicker);
+        m_networkPicker->setSymbol(ethereum ? ticker : QString());
+        if (ethereum && ticker != m_assetTab) {
+            m_networkPicker->selectByBalance();
+        }
+    }
+    m_assetTab = ethereum ? ticker : QString();
+    const QString network = ethereum ? m_networkPicker->currentAsset() : QString();
+    m_asset = !ethereum ? QString() : !network.isEmpty() ? network : ticker;
+    ui->formLayout->setRowVisible(m_networkPicker, !network.isEmpty());
 
     const auto &barCoins = biscuit::coins::walletCoins();
     for (int i = 0; i < m_walletBars.size(); ++i) {
         // A bar also hides itself while the coin is locked or not added.
         auto *bar = static_cast<biscuit::coins::CoinWalletBar *>(m_walletBars.at(i));
         bar->setActive(m_coin == barCoins.value(i));
-        if (ethereum) bar->setAsset(m_asset);
+        if (ethereum) bar->setAssetGroup(ticker);
     }
     ui->lineAddress->setPlaceholderText(!m_coin   ? QString("Monero address (4… or 8…)")
                                         : ethereum ? QString("Ethereum address (0x…)")
@@ -779,19 +798,23 @@ void SendWidget::fillFromPaymentLink(const QString &data) {
             return;
         }
         assetId = eth::assetId(*network, token->symbol);
-    } else if (network != &eth::mainnet()) {
+    } else {
         assetId = eth::assetId(*network, "ETH");
     }
-    if (!assetId.isEmpty()) {
-        const int index = m_coinPicker->indexOf(assetId);
-        if (index < 0 || !m_coinPicker->isCoinVisible(index)) {
-            const QString name = eth::assetName(assetId);
-            Utils::showError(this, QString("%1 isn't in this wallet").arg(name),
-                             QString("This QR code asks for %1. Add %1 with + first, then scan it again.").arg(name));
-            return;
-        }
-        m_coinPicker->setCurrentIndex(index);   // before the address: it then stays on this tab
+    // Its tab ("USDT"), then its network in that tab ("USDT.ARB"): both
+    // before the address, which then stays on them.
+    const auto *asset = eth::findAsset(assetId);
+    const int index = asset ? m_coinPicker->indexOf(asset->symbol) : -1;
+    const auto *vault = biscuit::coins::CoinVault::forWallet(m_wallet);
+    if (index < 0 || !m_coinPicker->isCoinVisible(index) || (vault->isUnlocked() && !vault->enabledAssets(asset->symbol).contains(assetId))) {
+        const QString name = eth::assetName(assetId);
+        Utils::showError(this, QString("%1 isn't in this wallet").arg(name),
+                         QString("This QR code asks for %1. Add it first (+ above, or Add network in its tab), "
+                                 "then scan it again.").arg(name));
+        return;
     }
+    m_coinPicker->setCurrentIndex(index);
+    m_networkPicker->setCurrentAsset(assetId);
     ui->lineAddress->setText(address);
 }
 
