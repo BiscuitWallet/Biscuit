@@ -278,12 +278,16 @@ private slots:
         tx.setReferenceBlock(b->id);
         QCOMPARE(tx.refBlockBytes, hex("bd9e"));
         // Block 0 has no number field; its id must start with it.
+        // As both nodes answer (2026-12-10): no number, no timestamp.
         const auto genesis = parseBlock(json(R"({"blockID": "00000000000000001ebf88508a03865c71d452e25f4d51194196a1d22b6653dc",
-            "block_header": {"raw_data": {"timestamp": 1529891469000}}})"));
+            "block_header": {"raw_data": {"txTrieRoot": "8ef446bf3f395af929c218014f6101ec86576c5f61b2ae3236bf3a2ab5e2fecd",
+            "parentHash": "e58f33f9baf9305dc6f82b9f1934ea8f0ade2defb951258d50167028c780351f"}}})"));
         QVERIFY(genesis && genesis->number == 0);
         QCOMPARE(QString::fromLatin1(genesis->id.toHex()), mainnetGenesisBlockId);
         QVERIFY(!parseBlock(json(R"({"blockID": "000000000549bd9fa67ef19d56e75295a54ece7efd866e95f2fc78331f1f6a93",
             "block_header": {"raw_data": {"number": 88718750, "timestamp": 1796830842000}}})")));   // id of another block
+        QVERIFY(!parseBlock(json(R"({"blockID": "000000000549bd9ea67ef19d56e75295a54ece7efd866e95f2fc78331f1f6a93",
+            "block_header": {"raw_data": {"number": 88718750}}})")));
         QVERIFY(!parseBlock(json(R"({"Error": "x"})")));
     }
 

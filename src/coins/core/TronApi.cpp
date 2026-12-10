@@ -67,8 +67,9 @@ const QStringList &defaultNodes() {
 std::optional<Block> parseBlock(const QJsonObject &reply) {
     const auto id = hexBytes(reply.value("blockID"), 32);
     const QJsonObject raw = reply.value("block_header").toObject().value("raw_data").toObject();
-    const auto timestamp = integer(raw.value("timestamp"));
-    const qint64 number = raw.contains("number") ? integer(raw.value("number")).value_or(-1) : 0;   // block 0: left out
+    // Nodes leave out what is 0: block 0 comes without number or timestamp.
+    const qint64 number = integerOr0(raw, "number");
+    const auto timestamp = number == 0 && !raw.contains("timestamp") ? std::optional<qint64>(0) : integer(raw.value("timestamp"));
     if (!id || !timestamp || number < 0) {
         return std::nullopt;
     }

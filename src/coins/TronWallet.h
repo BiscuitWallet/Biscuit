@@ -103,6 +103,8 @@ private:
     using Done = std::function<void(std::optional<QJsonObject> reply, const QString &error)>;
     void post(const QString &path, const QJsonObject &body, Done done, int attempt = 0);
     void getHistory(const QString &url, Done done);
+    void checkNode(const QString &base, std::function<void(bool ok)> done);
+    void retryHistory();
     QStringList nodes() const;
     bool networkAllowed() const;
     void setStatus(Status status);
@@ -116,11 +118,14 @@ private:
     QString m_customNode;
     int m_node = 0;
     QSet<QString> m_checkedNodes;   // genesis block checked: on Tron's mainnet
+    QHash<QString, QList<std::function<void(bool)>>> m_nodeChecks;   // being checked: who waits for it
     bool m_running = false;
     Status m_status = Status::Disconnected;
     QTimer m_timer;
     quint64 m_generation = 0;
     int m_refreshes = 0;
+    int m_nodeRetries = 0;      // failed in a row before the first balance
+    int m_historyRetries = 0;   // since the last history received
 
     qint64 m_balance = 0;
     tron::u128 m_usdt = 0;

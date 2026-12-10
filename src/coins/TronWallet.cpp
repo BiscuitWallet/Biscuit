@@ -28,6 +28,15 @@ namespace {
     // TronGrid's history allows few requests without a key: every 4th refresh.
     constexpr int historyEvery = 4;
     constexpr int historyLimit = 50;
+    // A first balance that failed is asked again after 3 s, 6 s, 12 s…
+    constexpr int nodeRetryMs = 3 * 1000;
+    // TronGrid answers nothing for 5 s after too many requests: its history
+    // is asked again a little later, a few times, not at the next turn.
+    constexpr int historyRetryMs = 7 * 1000;
+    constexpr int historyRetries = 4;
+    // A node that does not answer: the next one (Tor is slower).
+    int timeoutMs() { return conf()->get(Config::proxy).toInt() == Config::Proxy::Tor ? 40 * 1000 : 12 * 1000; }
+    void abortLate(QNetworkReply *reply) { QTimer::singleShot(timeoutMs(), reply, &QNetworkReply::abort); }
     // A transaction is refused by the network after its expiration; past it
     // (and a margin for the last blocks), a send not seen never will be.
     constexpr qint64 expirationMs = 120 * 1000;
@@ -263,6 +272,7 @@ void TronWallet::refresh() {
     ++m_generation;
     refreshNode();
     if (m_refreshes++ % historyEvery == 0) {
+        m_historyRetries = 0;
         refreshHistory();
     }
     if (!m_sent.isEmpty()) {
@@ -286,6 +296,7 @@ void TronWallet::post(const QString &path, const QJsonObject &body, Done done, i
             done(std::nullopt, "Tron is offline");
             return;
         }
+        abortLate(reply);
         connect(reply, &QNetworkReply::finished, this, [this, reply, path, body, done, attempt, list, node] {
             reply->deleteLater();
             const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
@@ -305,20 +316,8 @@ void TronWallet::post(const QString &path, const QJsonObject &body, Done done, i
         });
     };
     // Each node once per session: its block 0 must be Tron's, never another chain's.
-    if (m_checkedNodes.contains(base)) {
-        send();
-        return;
-    }
-    QNetworkReply *reply = Networking(this).postJson(this, base + "/wallet/getblockbynum", QJsonObject{{"num", 0}});
-    if (!reply) {
-        done(std::nullopt, "Tron is offline");
-        return;
-    }
-    connect(reply, &QNetworkReply::finished, this, [this, reply, base, send, path, body, done, attempt, list, node] {
-        reply->deleteLater();
-        const auto genesis = parseBlock(QJsonDocument::fromJson(reply->readAll()).object());
-        if (genesis && QString::fromLatin1(genesis->id.toHex()) == mainnetGenesisBlockId) {
-            m_checkedNodes.insert(base);
+    checkNode(base, [this, send, path, body, done, attempt, list, node](bool ok) {
+        if (ok) {
             send();
             return;
         }
@@ -333,6 +332,35 @@ void TronWallet::post(const QString &path, const QJsonObject &body, Done done, i
     });
 }
 
+void TronWallet::checkNode(const QString &base, std::function<void(bool)> done) {
+    if (m_checkedNodes.contains(base)) {
+        done(true);
+        return;
+    }
+    // One request for everyone who waits: the first refresh asks four
+    // questions at once, and nodes limit bursts.
+    m_nodeChecks[base].append(std::move(done));
+    if (m_nodeChecks[base].size() > 1) {
+        return;
+    }
+    const auto finish = [this, base](bool ok) {
+        if (ok) m_checkedNodes.insert(base);
+        const auto waiting = m_nodeChecks.take(base);
+        for (const auto &each : waiting) each(ok);
+    };
+    QNetworkReply *reply = Networking(this).postJson(this, base + "/wallet/getblockbynum", QJsonObject{{"num", 0}});
+    if (!reply) {
+        finish(false);
+        return;
+    }
+    abortLate(reply);
+    connect(reply, &QNetworkReply::finished, this, [reply, finish] {
+        reply->deleteLater();
+        const auto genesis = parseBlock(QJsonDocument::fromJson(reply->readAll()).object());
+        finish(genesis && QString::fromLatin1(genesis->id.toHex()) == mainnetGenesisBlockId);
+    });
+}
+
 void TronWallet::getHistory(const QString &url, Done done) {
     if (!networkAllowed()) {
         done(std::nullopt, "Tron is offline");
@@ -343,6 +371,7 @@ void TronWallet::getHistory(const QString &url, Done done) {
         done(std::nullopt, "Tron is offline");
         return;
     }
+    abortLate(reply);
     connect(reply, &QNetworkReply::finished, this, [reply, done] {
         reply->deleteLater();
         const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
@@ -370,9 +399,20 @@ void TronWallet::refreshNode() {
             return;
         }
         if (!state->account || !state->resources || !state->params || !state->usdt) {
-            if (m_status != Status::Synchronized) setStatus(Status::Connecting);
+            if (m_status != Status::Synchronized) {
+                // No balance yet: again soon, not at the next turn.
+                setStatus(Status::Connecting);
+                const int delay = nodeRetryMs << std::min(m_nodeRetries++, 3);
+                QTimer::singleShot(delay, this, [this, generation] {
+                    if (m_running && networkAllowed() && generation == m_generation) {
+                        ++m_generation;
+                        refreshNode();
+                    }
+                });
+            }
             return;
         }
+        m_nodeRetries = 0;
         const bool changed = m_balance != state->account->balance || m_usdt != *state->usdt
                              || m_exists != state->account->exists || m_controlled != state->account->controlledBy(m_address);
         m_balance = state->account->balance;
@@ -423,6 +463,7 @@ void TronWallet::refreshHistory() {
         const auto transfers = reply ? parseTokenTransfers(*reply, m_address) : std::nullopt;
         if (!transfers) {
             m_fetching = false;
+            retryHistory();
             return;
         }
         // A pause between the two: TronGrid counts requests per second.
@@ -431,6 +472,7 @@ void TronWallet::refreshHistory() {
                 m_fetching = false;
                 const auto page = reply ? parseTransactions(*reply, m_address) : std::nullopt;
                 if (!page) {
+                    retryHistory();
                     return;
                 }
                 bool changed = false;
@@ -454,6 +496,18 @@ void TronWallet::refreshHistory() {
                 }
             });
         });
+    });
+}
+
+void TronWallet::retryHistory() {
+    if (m_historyRetries >= historyRetries) {
+        return;   // at the next turn
+    }
+    ++m_historyRetries;
+    // Not all wallets at the same instant.
+    const int delay = historyRetryMs + QRandomGenerator::global()->bounded(3000);
+    QTimer::singleShot(delay, this, [this] {
+        if (m_running && networkAllowed()) refreshHistory();
     });
 }
 
