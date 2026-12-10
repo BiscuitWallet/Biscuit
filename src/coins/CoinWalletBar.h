@@ -58,6 +58,10 @@ private:
     QString m_groupSymbol;   // setAssetGroup, empty otherwise
 };
 
+// Every wallet of a coin, removed at once after one confirmation that says
+// what each holds and what happens to the words. True if removed.
+bool confirmRemoveCoin(CoinVault *vault, const CoinParams &params, QWidget *parent);
+
 }
 
 #endif // BISCUIT_COINWALLETBAR_H

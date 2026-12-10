@@ -40,6 +40,8 @@ public:
 signals:
     void currentIndexChanged(int index);
     void addRequested();
+    // Right click on a coin's tab.
+    void menuRequested(int index, const QPoint &globalPos);
 
 protected:
     void paintEvent(QPaintEvent *event) override;

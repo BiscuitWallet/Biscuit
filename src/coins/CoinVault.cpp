@@ -944,6 +944,27 @@ bool CoinVault::removeWallet(const QString &id, QString *error) {
     return true;
 }
 
+bool CoinVault::removeCoin(const CoinParams &params, QString *error) {
+    const auto entries = wallets(params);
+    if (entries.isEmpty()) {
+        if (error) *error = QString("%1 is no longer in Biscuit").arg(params.name);
+        return false;
+    }
+    for (const Entry &e : entries) {
+        if (e.wallet && !e.wallet->spendLock().isEmpty()) {
+            if (error) *error = QString("\"%1\": %2").arg(e.name, e.wallet->spendLock());
+            return false;
+        }
+    }
+    // Added wallets first, the main seed's last.
+    for (auto it = entries.rbegin(); it != entries.rend(); ++it) {
+        if (!removeWallet(it->id, error)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool CoinVault::renameWallet(const QString &id, const QString &name, QString *error) {
     const auto it = std::find_if(m_entries.begin(), m_entries.end(), [&id](const Entry &e) { return e.id == id; });
     if (it == m_entries.end()) {

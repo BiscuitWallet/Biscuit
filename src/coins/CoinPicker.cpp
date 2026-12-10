@@ -13,6 +13,7 @@
 
 #include "CoinSetupDialog.h"
 #include "CoinVault.h"
+#include "CoinWalletBar.h"
 #include "utils/Icons.h"
 #include "widgets/PixelIcons.h"
 
@@ -57,6 +58,11 @@ CoinPicker::CoinPicker(QWidget *parent)
     layout->addStretch();
     connect(m_tabs, &QTabBar::currentChanged, this, &CoinPicker::currentIndexChanged);
     connect(m_add, &QToolButton::clicked, this, &CoinPicker::addRequested);
+    m_tabs->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_tabs, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
+        const int index = m_tabs->tabAt(pos);
+        if (index >= 0) emit menuRequested(index, m_tabs->mapToGlobal(pos));
+    });
 }
 
 void CoinPicker::setCoinVisible(int index, bool visible) {
@@ -221,6 +227,32 @@ void showWalletCoins(CoinPicker *picker, CoinVault *vault, bool addButton) {
         QObject::connect(vault, signal, picker, update);
     }
     update();
+
+    // Right click on a coin: all its wallets at once. On a token: it leaves
+    // every network, the wallets stay. Not Monero, not "All coins".
+    QObject::connect(picker, &CoinPicker::menuRequested, picker, [picker, guard](int index, const QPoint &pos) {
+        const QString ticker = picker->ticker(index);
+        if (!guard || !guard->isUnlocked() || guard->tabState(ticker) == CoinVault::CoinState::NotAdded) {
+            return;
+        }
+        QMenu menu(picker);
+        const CoinParams *coin = coinOfTicker(ticker);
+        if (coin && coin->ticker == ticker) {
+            const int count = int(guard->wallets(*coin).size());
+            menu.addAction(count > 1 ? QString("Remove all %1 %2 wallets…").arg(count).arg(coin->name)
+                                     : QString("Remove %1 from Biscuit…").arg(coin->name),
+                           picker, [picker, guard, coin] {
+                if (guard) confirmRemoveCoin(guard, *coin, picker->window());
+            });
+        } else if (eth::assetSymbols().contains(ticker)) {
+            menu.addAction(QString("Remove %1 from Biscuit…").arg(ticker), picker, [picker, guard, ticker] {
+                if (guard) confirmRemoveAssets(guard, guard->enabledAssets(ticker), picker->window());
+            });
+        } else {
+            return;
+        }
+        menu.exec(pos);
+    });
 
     if (!addButton) {
         return;

@@ -166,6 +166,9 @@ public:
     // that coin leaves the main seed, which stays for the other coins. The
     // last wallet of all: the file is deleted, as if nothing was ever added.
     bool removeWallet(const QString &id, QString *error);
+    // Removes every wallet of a coin, as removeWallet() one by one. Nothing
+    // is removed if one of them is in use (an atomic swap).
+    bool removeCoin(const CoinParams &params, QString *error);
     // Renames a wallet, the main one included (its name is kept per coin).
     // Names are unique per coin.
     bool renameWallet(const QString &id, const QString &name, QString *error);

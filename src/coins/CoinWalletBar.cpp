@@ -116,6 +116,28 @@ namespace {
                : entry.trx ? tronText(entry.trx)
                            : QString("%1 %2").arg(swap::amount::fromAtomic(entry.wallet->balance().total(), params.decimals), params.ticker);
     }
+
+    // What a wallet holds, every asset there is some of; empty: nothing.
+    QStringList holdings(const CoinVault::Entry &entry, const CoinParams &params) {
+        QStringList held;
+        if (entry.eth) {
+            for (const eth::Asset &asset : eth::allAssets()) {
+                const EthWallet *wallet = entry.on(*asset.network);
+                if (wallet->balance(asset.symbol) > 0) held << ethereumText(wallet, asset.id);
+            }
+        } else if (entry.sol) {
+            if (entry.sol->balance() > 0) held << solanaText(entry.sol);
+        } else if (entry.trx) {
+            for (const QString asset : {"TRX", "USDT"}) {
+                if (entry.trx->balance(asset) > 0) {
+                    held << QString("%1 %2").arg(eth::formatAmount(entry.trx->balance(asset), TronWallet::decimals(asset)), asset);
+                }
+            }
+        } else if (entry.wallet && entry.wallet->balance().total() > 0) {
+            held << entryText(entry, params);
+        }
+        return held;
+    }
 }
 
 // On the right, the selected wallet's balance in detail (pending incoming
@@ -355,31 +377,10 @@ void CoinWalletBar::confirmRemove(const QString &id, const QString &name, bool m
     for (const CoinParams *params : walletCoins()) {
         for (const auto &entry : m_vault->wallets(*params)) {
             ++walletCount;
-            if (entry.id != id) {
-                continue;
-            }
-            balance = entryText(entry, *params);
-            if (entry.eth) {
-                QStringList held;   // every asset there is some of
-                for (const eth::Asset &asset : eth::allAssets()) {
-                    const EthWallet *wallet = entry.on(*asset.network);
-                    if (wallet->balance(asset.symbol) > 0) held << ethereumText(wallet, asset.id);
-                }
+            if (entry.id == id) {
+                const QStringList held = holdings(entry, *params);
                 holdsCoins = !held.isEmpty();
                 balance = held.join(", ");
-            } else if (entry.sol) {
-                holdsCoins = entry.sol->balance() > 0;
-            } else if (entry.trx) {
-                QStringList held;
-                for (const QString asset : {"TRX", "USDT"}) {
-                    if (entry.trx->balance(asset) > 0) {
-                        held << QString("%1 %2").arg(eth::formatAmount(entry.trx->balance(asset), TronWallet::decimals(asset)), asset);
-                    }
-                }
-                holdsCoins = !held.isEmpty();
-                balance = held.join(", ");
-            } else {
-                holdsCoins = entry.wallet->balance().total() > 0;
             }
         }
     }
@@ -426,6 +427,79 @@ void CoinWalletBar::confirmRemove(const QString &id, const QString &name, bool m
     if (!m_vault->removeWallet(id, &error)) {
         Utils::showError(this, "Unable to remove the wallet", error);
     }
+}
+
+bool confirmRemoveCoin(CoinVault *vault, const CoinParams &params, QWidget *parent) {
+    const auto entries = vault ? vault->wallets(params) : QList<CoinVault::Entry>();
+    if (entries.isEmpty()) {
+        return false;
+    }
+    int others = 0;   // wallets of other coins, left after this
+    for (const CoinParams *each : walletCoins()) {
+        if (!(*each == params)) others += int(vault->wallets(*each).size());
+    }
+    bool holdsCoins = false, ownSeeds = false, mainSeed = false;
+    QStringList lines;
+    for (const auto &entry : entries) {
+        const QStringList held = holdings(entry, params);
+        holdsCoins = holdsCoins || !held.isEmpty();
+        ownSeeds = ownSeeds || !entry.mainSeed;
+        mainSeed = mainSeed || entry.mainSeed;
+        lines << QString("• %1: %2").arg(entry.name, held.isEmpty() ? QString("empty") : held.join(", "));
+    }
+    QList<const CoinParams *> sharing;
+    for (const CoinParams *each : vault->mainSeedCoins()) {
+        if (!(*each == params)) sharing << each;
+    }
+
+    QStringList what;
+    if (others == 0) {
+        what << "Only Monero is left after this: the file holding these words is erased from this computer.";
+        int contacts = 0;
+        for (const CoinParams *each : walletCoins()) contacts += int(vault->contacts(*each).size());
+        if (contacts > 0) what << QString("Your %1 contact(s) for these coins are erased with it.").arg(contacts);
+    }
+    if (mainSeed && others > 0 && !sharing.isEmpty()) {
+        what << QString("The 12 words of this wallet stay, because %1 %2 them: %3 can be added again at any time.")
+                .arg(coinNames(sharing), sharing.size() > 1 ? "use" : "uses", params.name);
+    } else if (mainSeed) {
+        what << "Keep your paper backup of this wallet's 12 words to add it again.";
+    }
+    if (ownSeeds) {
+        what << "The wallets added from their own seed are erased from this computer: you need your own backup of "
+                "their words to add them again.";
+    }
+    if (params.ethereum) {
+        what << "ETH, USDT and USDC on Ethereum and Arbitrum are no longer shown.";
+    } else if (params.tron) {
+        what << "USDT on Tron is no longer shown.";
+    }
+    QString text = lines.join("\n") + "\n\n" + what.join(" ");
+    if (holdsCoins) {
+        text += "\n\nSome of them hold coins. The coins stay on the blockchain, but only their words can bring them back.";
+    }
+
+    const int count = int(entries.size());
+    QMessageBox box(parent);
+    box.setWindowTitle(QString("Remove %1").arg(params.name));
+    box.setIcon(QMessageBox::Warning);
+    box.setText(count > 1 ? QString("Remove all %1 %2 wallets from Biscuit?").arg(count).arg(params.name)
+                          : QString("Remove %1 from Biscuit?").arg(params.name));
+    box.setInformativeText(text);
+    auto *remove = box.addButton(count > 1 ? QString("Remove %1 wallets").arg(count) : QString("Remove"),
+                                 QMessageBox::DestructiveRole);
+    box.addButton(QMessageBox::Cancel);
+    box.setDefaultButton(QMessageBox::Cancel);
+    box.exec();
+    if (box.clickedButton() != remove) {
+        return false;
+    }
+    QString error;
+    if (!vault->removeCoin(params, &error)) {
+        Utils::showError(parent, QString("Unable to remove %1").arg(params.name), error);
+        return false;
+    }
+    return true;
 }
 
 }
