@@ -229,7 +229,7 @@ QWidget *CoinReceiveSwitcher::accountPage(const CoinParams &params, const QStrin
     QString hintText;
     if (params.tron && asset == tronUsdtId) {
         hintText = "Receive USDT on the Tron network only (TRC-20): when withdrawing from an exchange, choose TRC-20. "
-                   "Receiving costs nothing; sending it later burns about 13 TRX, paid from this same address.";
+                   "Receiving costs nothing; sending it later burns about 7 TRX (13 if the recipient has no USDT yet), paid from this same address.";
     } else if (params.tron) {
         hintText = "Receive TRX on the Tron network. The same address also receives USDT on Tron (TRC-20). "
                    "TRX pays the network fees of USDT on Tron.";

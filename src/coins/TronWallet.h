@@ -25,8 +25,9 @@ namespace biscuit::coins {
 // in the encrypted wallet file.
 //
 // Sending burns TRX for the network's resources when the address has none:
-// a little for a TRX send, about 13 TRX for a USDT send (2026). Planning a
-// send says how much, before anything is signed.
+// a little for a TRX send; for a USDT send about 6.5 TRX, or 13 when the
+// recipient holds no USDT yet (2026). Planning a send says how much, before
+// anything is signed.
 class TronWallet : public QObject {
     Q_OBJECT
 
@@ -50,9 +51,21 @@ public:
     bool controlled() const { return m_controlled; }
     // Newest first, pending sends on top.
     QList<tron::HistoryEntry> history() const;
-    // TRX burned by a typical send now ("TRX" to an address in use, or
-    // "USDT"), for the Send screen; the plan gives the real figure.
+    // TRX burned by a typical send now ("TRX" to an address in use, "USDT"
+    // to one that holds none: the most it costs); the plan gives the real
+    // figure.
     std::optional<qint64> estimatedFee(const QString &asset) const;
+    // A USDT send now: to an address that holds USDT, and to one that holds
+    // none (the contract then opens a balance, twice the price).
+    struct UsdtFees {
+        qint64 toHolder = 0;
+        qint64 toEmpty = 0;
+    };
+    std::optional<UsdtFees> usdtFees() const;
+    // The fee to one recipient, for the Send screen: priceSend() asks the
+    // node once per address, updated() tells when feeTo() knows.
+    void priceSend(const QString &asset, const QString &address);
+    std::optional<qint64> feeTo(const QString &asset, const QString &address) const;
 
     void setCustomNode(const QString &url);   // empty = the public nodes
     void start();
@@ -115,7 +128,9 @@ private:
     bool m_controlled = true;
     std::optional<tron::Resources> m_resources;
     std::optional<tron::ChainParameters> m_params;
-    qint64 m_lastEnergy = 0;   // of the last USDT send planned (0: not known)
+    QHash<QByteArray, qint64> m_energyTo;    // recipient -> energy of a USDT send
+    QHash<QByteArray, bool> m_recipients;    // recipient -> whether it is open on Tron
+    QSet<QByteArray> m_pricing;              // asked, not answered yet: asset + recipient
     QHash<QByteArray, tron::HistoryEntry> m_history;   // key: txid + asset
     struct Sent {
         tron::HistoryEntry entry;

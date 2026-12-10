@@ -32,9 +32,10 @@ namespace {
     // (and a margin for the last blocks), a send not seen never will be.
     constexpr qint64 expirationMs = 120 * 1000;
     constexpr qint64 expiredMarginMs = 60 * 1000;
-    // A USDT send when no estimate was made yet (2026: ~130,000 with the
-    // contract's surcharge).
-    constexpr qint64 typicalUsdtEnergy = 130285;
+    // A USDT send, with the contract's surcharge (measured on 2026-12-10): to
+    // an address that holds USDT, and to one that holds none.
+    constexpr qint64 usdtEnergyToHolder = 64285;
+    constexpr qint64 usdtEnergyToEmpty = 130285;
     constexpr qint64 typicalTrxBytes = 267;
     constexpr qint64 typicalUsdtBytes = 345;
 
@@ -134,9 +135,74 @@ std::optional<qint64> TronWallet::estimatedFee(const QString &asset) const {
         return std::nullopt;
     }
     if (asset == usdt().symbol) {
-        return tokenTransferFee(typicalUsdtBytes, m_lastEnergy > 0 ? m_lastEnergy : typicalUsdtEnergy, *m_resources, *m_params);
+        return usdtFees()->toEmpty;
     }
     return trxTransferFee(typicalTrxBytes, true, *m_resources, *m_params);
+}
+
+std::optional<TronWallet::UsdtFees> TronWallet::usdtFees() const {
+    if (!m_resources || !m_params) {
+        return std::nullopt;
+    }
+    return UsdtFees{tokenTransferFee(typicalUsdtBytes, usdtEnergyToHolder, *m_resources, *m_params),
+                    tokenTransferFee(typicalUsdtBytes, usdtEnergyToEmpty, *m_resources, *m_params)};
+}
+
+void TronWallet::priceSend(const QString &asset, const QString &address) {
+    const auto recipient = parseAddress(address);
+    if (!recipient || *recipient == m_address || tokenByContract(*recipient) || m_status != Status::Synchronized) {
+        return;
+    }
+    const QByteArray to = *recipient;
+    const QByteArray key = asset.toLatin1() + to;
+    if (m_pricing.contains(key)) {
+        return;
+    }
+    if (asset == "TRX") {
+        if (m_recipients.contains(to)) return;
+        m_pricing.insert(key);
+        post("/wallet/getaccount", {{"address", tron::addressText(to)}, {"visible", true}}, [this, key, to](auto reply, auto) {
+            m_pricing.remove(key);
+            if (const auto theirs = reply ? parseAccount(*reply) : std::nullopt) {
+                m_recipients.insert(to, theirs->exists);
+                emit updated();
+            }
+        });
+        return;
+    }
+    // The node runs a transfer of the smallest amount; without any USDT here
+    // it would fail, and tell nothing.
+    if (asset != usdt().symbol || m_usdt == 0 || m_energyTo.contains(to)) {
+        return;
+    }
+    m_pricing.insert(key);
+    const QString parameter = QString::fromLatin1(trc20TransferData(to, 1).mid(4).toHex());
+    post("/wallet/triggerconstantcontract",
+         {{"owner_address", addressText()}, {"contract_address", tron::addressText(usdt().contract)},
+          {"function_selector", "transfer(address,uint256)"}, {"parameter", parameter}, {"visible", true}},
+         [this, key, to](auto reply, auto) {
+        m_pricing.remove(key);
+        const auto result = reply ? parseConstantResult(*reply) : std::nullopt;
+        if (result && result->energyUsed > 0) {
+            m_energyTo.insert(to, result->energyUsed);
+            emit updated();
+        }
+    });
+}
+
+std::optional<qint64> TronWallet::feeTo(const QString &asset, const QString &address) const {
+    const auto recipient = parseAddress(address);
+    if (!recipient || !m_resources || !m_params) {
+        return std::nullopt;
+    }
+    if (asset == "TRX") {
+        const auto it = m_recipients.constFind(*recipient);
+        return it == m_recipients.constEnd() ? std::nullopt
+               : std::optional<qint64>(trxTransferFee(typicalTrxBytes, *it, *m_resources, *m_params));
+    }
+    const auto it = m_energyTo.constFind(*recipient);
+    return it == m_energyTo.constEnd() ? std::nullopt
+           : std::optional<qint64>(tokenTransferFee(typicalUsdtBytes, *it, *m_resources, *m_params));
 }
 
 void TronWallet::setCustomNode(const QString &url) {
@@ -537,7 +603,7 @@ void TronWallet::finishPlan(Plan plan, bool all, std::function<void(std::optiona
             done(std::nullopt, err.isEmpty() ? QString("The Tron node could not price this USDT send.") : err);
             return;
         }
-        m_lastEnergy = result->energyUsed;
+        m_energyTo.insert(plan.recipient, result->energyUsed);
         plan.tx.feeLimit = feeLimitFor(result->energyUsed, *m_params);
         plan.feeLimit = plan.tx.feeLimit;
         plan.fee = tokenTransferFee(bandwidthOf(plan.tx), result->energyUsed, *m_resources, *m_params);

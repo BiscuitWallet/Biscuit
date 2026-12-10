@@ -323,7 +323,7 @@ void SendWidget::updateCoinMode() {
         } else if (ethereum && m_asset != "ETH") {
             hint += QString(" · on Ethereum (ERC-20); the network fee is paid in ETH");
         } else if (tron && assetInfo) {
-            hint += QString(" · on Tron (TRC-20); the network fee is paid in TRX, about 13 TRX burned per send");
+            hint += QString(" · on Tron (TRC-20); the network fee is paid in TRX");
         }
         m_coinHint->setText(hint);
         m_coinUnit->setText(assetInfo ? assetInfo->symbol : m_coin->ticker);
@@ -426,26 +426,60 @@ void SendWidget::updateCoinFeeLabel() {
         return;
     }
     if (m_coin->tron) {
-        // TRX burned: a token send costs energy, about 13 TRX without any staked.
-        const auto *info = biscuit::coins::assetInfo(m_asset);
+        // TRX burned. A USDT send costs twice as much to an address that holds
+        // none yet: both prices, until the node gave that of this recipient.
+        using namespace biscuit::coins;
+        const auto *info = assetInfo(m_asset);
         const QString asset = info ? info->symbol : QString("TRX");
-        const auto *trx = biscuit::coins::CoinVault::forWallet(m_wallet)->tronWallet();
-        const auto fee = trx ? trx->estimatedFee(asset) : std::nullopt;
-        const QString value = fee ? biscuit::coins::eth::formatAmount(*fee, biscuit::coins::tron::trxDecimals) : QString();
-        const QString money = fee ? biscuit::coins::fiatAmount("TRX", value) : QString();
-        QString text = !fee ? QString() : !money.isEmpty() ? QString("≈ %1 (%2 TRX burned)").arg(money, value)
-                                                          : QString("%1 TRX burned").arg(value);
-        if (fee && *fee == 0) {
-            text = "free (this wallet's daily bandwidth)";
+        const bool token = asset != "TRX";
+        auto *vault = CoinVault::forWallet(m_wallet);
+        auto *trx = vault->tronWallet();
+        const auto destination = detectCoinDestination(ui->lineAddress->text());
+        const QString recipient = destination && destination->params == m_coin ? destination->address : QString();
+        if (trx && !recipient.isEmpty()) {
+            trx->priceSend(asset, recipient);   // once per address; walletUpdated brings the answer here
         }
-        if (fee && trx && asset != "TRX" && trx->balance() < *fee) {
+        const auto exact = trx && !recipient.isEmpty() ? trx->feeTo(asset, recipient) : std::nullopt;
+        const auto range = trx && token ? trx->usdtFees() : std::nullopt;
+        const auto fee = exact ? exact : range ? std::optional<qint64>(range->toHolder)
+                         : trx ? trx->estimatedFee(asset) : std::nullopt;
+        const auto priced = [](qint64 sun) {
+            const QString value = eth::formatAmount(tron::u128(sun), tron::trxDecimals);
+            const QString burned = QString("%1 TRX").arg(value.toDouble(), 0, 'f', 2);
+            const QString money = fiatAmount("TRX", value);
+            return money.isEmpty() ? burned : QString("≈ %1 (%2)").arg(money, burned);
+        };
+        QString text;
+        if (fee && *fee == 0) {
+            text = token ? QString("free (this wallet's staked energy)") : QString("free (this wallet's daily bandwidth)");
+        } else if (fee) {
+            text = priced(*fee);
+            if (token && !exact && range->toEmpty > range->toHolder) {
+                text += QString(", or %1 if the recipient has no USDT yet").arg(priced(range->toEmpty));
+            } else if (token && exact && *exact > (range->toHolder + range->toEmpty) / 2) {
+                text += " · the recipient has no USDT yet, which doubles the fee";
+            }
+        }
+        if (fee && trx && token && trx->balance() < *fee) {
             text += QString("<br><span style=\"color: #c0392b;\">This wallet has %1 TRX: not enough for the network fee. "
                             "Receive some TRX on this address first.</span>")
-                    .arg(biscuit::coins::eth::formatAmount(trx->balance(), biscuit::coins::tron::trxDecimals));
+                    .arg(eth::formatAmount(trx->balance(), tron::trxDecimals));
+        }
+        // The same asset on Arbitrum, for a fraction of the price.
+        if (token && fee && *fee > 0) {
+            for (const QString &id : vault->enabledAssets(asset)) {
+                const auto *other = assetInfo(id);
+                if (!other || other->network != eth::arbitrumOne().name || vault->selectedAssetBalance(id) == 0) continue;
+                text += QString("<br><span style=\"color: gray;\">You also have %1 %2 on Arbitrum, where a send costs less than "
+                                "a cent: if the recipient accepts it, ask for their Arbitrum address (0x…).</span>")
+                        .arg(eth::formatAmount(vault->selectedAssetBalance(id), other->decimals), asset);
+            }
         }
         m_coinFeeRate->setText(text);
-        m_coinFeeRate->setToolTip(fee ? QString("Tron burns TRX for the bandwidth and energy a transaction uses. "
-                                                "Sending to an address never used costs 1 TRX more.") : QString());
+        m_coinFeeRate->setToolTip(!fee ? QString() : token
+            ? QString("Tron burns TRX for the energy and bandwidth a transaction uses. Biscuit takes nothing from it.")
+            : QString("Tron burns TRX for the bandwidth a transaction uses. Sending to an address never used costs "
+                      "about 1 TRX more. Biscuit takes nothing from it."));
         return;
     }
     if (m_coin->solana) {

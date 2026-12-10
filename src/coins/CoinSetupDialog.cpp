@@ -22,6 +22,7 @@
 
 #include "Bip39.h"
 #include "CoinParams.h"
+#include "CoinSendController.h"
 #include "CoinVault.h"
 #include "utils/Utils.h"
 
@@ -422,19 +423,34 @@ namespace {
         return true;
     }
 
-    // What choosing a network means for an asset, in a line.
-    QString networkChoiceText(const AssetInfo &asset) {
+    // What a USDT send costs on Tron (2026): in money when the price is known.
+    QString tronUsdtFeeText() {
+        const QString low = fiatAmount("TRX", "6.5"), high = fiatAmount("TRX", "13");
+        return low.isEmpty() || high.isEmpty()
+               ? QString("about 7 TRX, or 13 TRX if the recipient has no USDT yet")
+               : QString("about %1 (6.5 TRX), or %2 (13 TRX) if the recipient has no USDT yet").arg(low, high);
+    }
+
+    // A network offered for an asset: its name, the name exchanges give it,
+    // and what choosing it means.
+    struct NetworkChoice {
+        QString name;
+        QString fee;
+        QString details;
+    };
+    NetworkChoice networkChoice(const AssetInfo &asset) {
         if (asset.coin->tron) {
-            return QString("Tron (TRC-20): T… addresses. Each send burns about 13 TRX (a few dollars), paid in TRX "
-                           "from your Tron wallet (added with it).");
+            return {"Tron (TRC-20)", QString("Sending costs %1.").arg(tronUsdtFeeText()),
+                    "Accepted almost everywhere. Fees are paid in TRX, from your Tron wallet (T… address)."};
         }
-        const bool arbitrum = asset.network == eth::arbitrumOne().name;
-        if (asset.symbol == "ETH") {
-            return arbitrum ? QString("Arbitrum One: sends cost a fraction of a cent. Pays the fees of USDT and USDC on Arbitrum.")
-                            : QString("Ethereum");
+        if (asset.network == eth::arbitrumOne().name) {
+            return {"Arbitrum One", "Sending costs less than a cent.",
+                    asset.symbol == "ETH" ? QString("Pays the fees of USDT and USDC on Arbitrum. Same address as Ethereum (0x…).")
+                                          : QString("Not every exchange or shop accepts it. Fees are paid in ETH on Arbitrum, "
+                                                    "from your Ethereum wallet (0x… address).")};
         }
-        return arbitrum ? QString("Arbitrum One: sends cost a fraction of a cent, paid in ETH on Arbitrum (added with it).")
-                        : QString("Ethereum (ERC-20): sends cost a few cents, more when the network is busy, paid in ETH.");
+        return {"Ethereum (ERC-20)", "Sending usually costs a few cents, more when the network is busy.",
+                "Accepted almost everywhere. Fees are paid in ETH, from your Ethereum wallet (0x… address)."};
     }
 }
 
@@ -458,6 +474,7 @@ bool addAssetGroupToWallet(CoinVault *vault, const QString &symbol, QWidget *par
     }
     QDialog dialog(parent);
     dialog.setWindowTitle(QString("Add %1").arg(symbol));
+    dialog.setMinimumWidth(480);
     auto *layout = new QVBoxLayout(&dialog);
     auto *title = new QLabel(QString("Add %1 to this wallet?").arg(symbol), &dialog);
     title->setWordWrap(true);
@@ -469,16 +486,25 @@ bool addAssetGroupToWallet(CoinVault *vault, const QString &symbol, QWidget *par
     layout->addWidget(intro);
     QList<QPair<QCheckBox *, QString>> checks;
     for (const AssetInfo *asset : missing) {
-        auto *check = new QCheckBox(networkChoiceText(*asset), &dialog);
+        const NetworkChoice choice = networkChoice(*asset);
+        auto *check = new QCheckBox(choice.name, &dialog);
+        QFont bold = check->font();
+        bold.setBold(true);
+        check->setFont(bold);
+        layout->addSpacing(6);
         layout->addWidget(check);
+        // Under the name, in line with it.
+        auto *about = new QLabel(choice.fee + "\n" + choice.details, &dialog);
+        about->setWordWrap(true);
+        about->setIndent(0);
+        about->setContentsMargins(18, 0, 0, 0);
+        layout->addWidget(about);
         checks.append({check, asset->id});
     }
-    const bool tronOffered = std::any_of(missing.begin(), missing.end(), [](const AssetInfo *a) { return a->coin->tron; });
-    auto *note = new QLabel(QString("Ethereum and Arbitrum use the address of your Ethereum wallet (0x…)%1. %2 sent on a "
-                                    "network not added here does not show in Biscuit.")
-                            .arg(tronOffered ? QString(", Tron that of your Tron wallet (T…)") : QString(), symbol), &dialog);
+    auto *note = new QLabel(QString("%1 sent on a network not added here does not show in Biscuit.").arg(symbol), &dialog);
     note->setWordWrap(true);
     note->setStyleSheet("color: gray;");
+    layout->addSpacing(6);
     layout->addWidget(note);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, &dialog);
     auto *add = buttons->addButton(QString("Add %1").arg(symbol), QDialogButtonBox::AcceptRole);
@@ -590,11 +616,11 @@ bool addAssetToWallet(CoinVault *vault, const QString &ticker, QWidget *parent) 
         box.setIcon(QMessageBox::Information);
         box.setText(withTron ? QString("Add USDT on Tron? It uses your Tron wallet, which is added with it.")
                              : QString("Add USDT on Tron to this wallet?"));
-        box.setInformativeText(
+        box.setInformativeText(QString(
             "USDT here is USDT on the Tron network (TRC-20), on the same address as your Tron wallet (T…).\n\n"
-            "Network fees are paid in TRX, not in USDT: each send burns about 13 TRX (a few dollars), so this "
-            "address needs some TRX before it can send USDT. Receiving costs nothing.\n\n"
-            "Only receive USDT sent on the Tron network: when withdrawing from an exchange, choose TRC-20.");
+            "Network fees are paid in TRX, not in USDT: a send costs %1. This address "
+            "needs some TRX before it can send USDT. Receiving costs nothing.\n\n"
+            "Only receive USDT sent on the Tron network: when withdrawing from an exchange, choose TRC-20.").arg(tronUsdtFeeText()));
         auto *add = box.addButton("Add USDT (Tron)", QMessageBox::AcceptRole);
         box.addButton(QMessageBox::Cancel);
         box.setDefaultButton(add);
