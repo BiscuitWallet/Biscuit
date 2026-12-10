@@ -329,6 +329,25 @@ icon("litecoin", {"o": (52, 93, 157), "w": WHITE}, overlay(disc(7.0), [
     "..ww....",
     "..wwwww.",
 ], 4, 4))
+# Dogecoin: its D with the bar, on its gold.
+icon("dogecoin", {"o": (194, 166, 51), "w": WHITE}, [
+    "................",
+    ".....kkkkkk.....",
+    "....kooooook....",
+    "...kooooooook...",
+    "..koowwwwooook..",
+    ".kooowwoowwoook.",
+    ".kooowwooowwook.",
+    ".koowwwwoowwook.",
+    ".kooowwooowwook.",
+    ".kooowwooowwook.",
+    ".kooowwoowwoook.",
+    "..koowwwwooook..",
+    "...kooooooook...",
+    "....kooooook....",
+    ".....kkkkkk.....",
+    "................",
+])
 icon("ethereum", {"o": (98, 126, 234), "w": WHITE}, overlay(disc(7.0), [
     "...ww...",
     "..wwww..",
@@ -374,6 +393,26 @@ icon("solana", {"o": (153, 69, 255), "w": WHITE}, overlay(disc(7.0), [
     ".wwwwwww",
     "wwwwwww.",
 ], 4, 4))
+
+# Tron: its triangle pointing down, on its red.
+icon("tron", {"r": (235, 0, 41), "w": WHITE}, [
+    "................",
+    ".....kkkkkk.....",
+    "...kkrrrrrrkk...",
+    "..krrrrrrrrrrk..",
+    "..krrrrrrrrrrk..",
+    ".krrwwwwwwwwrrk.",
+    ".krrwrrrrrrwrrk.",
+    ".krrrwrrrrwrrrk.",
+    ".krrrwrrrrwrrrk.",
+    ".krrrrwrrwrrrrk.",
+    ".krrrrwrrwrrrrk.",
+    "..krrrrwwrrrrk..",
+    "..krrrrwwrrrrk..",
+    "...kkrrrrrrkk...",
+    ".....kkkkkk.....",
+    "................",
+])
 
 # --- Settings pages -------------------------------------------------------------
 
