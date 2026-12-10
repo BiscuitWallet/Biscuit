@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: The Monero Project
 
 #include "CoinsModel.h"
+#include "utils/Privacy.h"
 #include "libwalletqt/rows/CoinsInfo.h"
 #include "Coins.h"
 #include "constants.h"
@@ -18,6 +19,9 @@ CoinsModel::CoinsModel(QObject *parent, Coins *coins)
 {
     connect(m_coins, &Coins::refreshStarted, this, &CoinsModel::beginResetModel);
     connect(m_coins, &Coins::refreshFinished, this, &CoinsModel::endResetModel);
+    privacy::onChange(this, [this] {
+        if (rowCount() > 0) emit dataChanged(index(0, Amount), index(rowCount() - 1, Amount), {Qt::DisplayRole});
+    });
 }
 
 int CoinsModel::rowCount(const QModelIndex &parent) const
@@ -213,7 +217,7 @@ QVariant CoinsModel::parseTransactionInfo(const CoinsInfo &cInfo, int column, in
             if (role == Qt::UserRole) {
                 return cInfo.amount;
             }
-            return cInfo.displayAmount();
+            return role == Qt::DisplayRole ? privacy::text(cInfo.displayAmount()) : cInfo.displayAmount();
         }
         case Frozen:
             return cInfo.frozen;

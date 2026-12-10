@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: The Biscuit developers
 
 #include "CoinCoinsSwitcher.h"
+#include "utils/Privacy.h"
 
 #include <QHBoxLayout>
 #include <QPushButton>
@@ -92,6 +93,7 @@ CoinCoinsSwitcher::CoinCoinsSwitcher(Wallet *wallet, QWidget *moneroPage, QWidge
                         &CoinVault::walletUpdated, &CoinVault::coinSelectionChanged}) {
         connect(m_vault, signal, this, &CoinCoinsSwitcher::refresh);
     }
+    privacy::onChange(this, [this] { refresh(); });
     refresh();
 }
 
@@ -167,7 +169,7 @@ void CoinCoinsSwitcher::fillTree(QTreeWidget *tree, QLabel *summary, const CoinP
         return;
     }
     auto format = [&params](quint64 sats) {
-        return QString("%1 %2").arg(biscuit::swap::amount::fromAtomic(sats, params.decimals), params.ticker);
+        return QString("%1 %2").arg(privacy::amount(biscuit::swap::amount::fromAtomic(sats, params.decimals)), params.ticker);
     };
     const QStringList chosen = m_vault->coinSelection(params);
     const int tip = coin->blockHeight();

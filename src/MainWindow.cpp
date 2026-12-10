@@ -31,6 +31,7 @@
 #include "dialog/AddressCheckerIndexDialog.h"
 #include "dialog/BalanceDialog.h"
 #include "dialog/DebugInfoDialog.h"
+#include "utils/Privacy.h"
 #include "dialog/HistoryExportDialog.h"
 #include "dialog/PasswordDialog.h"
 #include "dialog/TxBroadcastDialog.h"
@@ -197,6 +198,30 @@ void MainWindow::initStatusBar() {
     m_statusUpdateAvailable->setIconSize(QSize(16, 16));
     m_statusUpdateAvailable->hide();
     this->statusBar()->addPermanentWidget(m_statusUpdateAvailable);
+
+    // Hide amounts: an eye next to the balance, also in View and with a
+    // shortcut. Remembered, the same as Settings › Display.
+    auto *eyeButton = new StatusBarButton(QIcon(), QString(), this);
+    auto *hideAction = ui->menuView->addAction("Hide amounts");
+    ui->menuView->insertSeparator(hideAction);
+    hideAction->setCheckable(true);
+    hideAction->setShortcut(QKeySequence("Ctrl+Shift+H"));
+    auto showEye = [eyeButton, hideAction] {
+        const bool hidden = privacy::amountsHidden();
+        eyeButton->setIcon(PixelIcons::icon(hidden ? "eye_closed" : "eye"));
+        eyeButton->setToolTip(hidden ? QString("Amounts hidden: click to show them (%1)").arg(hideAction->shortcut().toString(QKeySequence::NativeText))
+                                     : QString("Hide amounts (%1)").arg(hideAction->shortcut().toString(QKeySequence::NativeText)));
+        const QSignalBlocker blocker(hideAction);
+        hideAction->setChecked(hidden);
+    };
+    connect(eyeButton, &StatusBarButton::clicked, this, [] { privacy::setAmountsHidden(!privacy::amountsHidden()); });
+    connect(hideAction, &QAction::toggled, this, [](bool checked) { privacy::setAmountsHidden(checked); });
+    privacy::onChange(this, [this, showEye] {
+        showEye();
+        this->updateBalance();
+    });
+    showEye();
+    this->statusBar()->addPermanentWidget(eyeButton);
 
     m_statusLabelBalance = new ClickableLabel(this);
     m_statusLabelBalance->setText("Balance: 0 XMR");
@@ -737,7 +762,7 @@ void MainWindow::onBalanceUpdated(quint64 balance, quint64 spendable) {
 
     if (hide) {
         m_statusLabelBalance->setToolTip("Click for details");
-        m_statusLabelBalance->setText("Balance: HIDDEN");
+        m_statusLabelBalance->setText(QString("Balance: %1").arg(privacy::mask));
         return;
     }
 

@@ -27,6 +27,7 @@
 #include "coins/core/CoinParams.h"
 #include "components.h"
 #include "swap/TrocadorSwapProvider.h"
+#include "utils/Privacy.h"
 #include "utils/AppData.h"
 #include "utils/Appearance.h"
 #include "utils/config.h"
@@ -237,6 +238,7 @@ SwapWidget::SwapWidget(Wallet *wallet, QWidget *parent)
     connect(ui->btn_details, &QPushButton::clicked, this, &SwapWidget::onShowTradeDetails);
     connect(ui->btn_refresh, &QPushButton::clicked, m_manager, &SwapManager::refreshNow);
     connect(m_manager, &SwapManager::tradesChanged, this, &SwapWidget::refreshTrades);
+    privacy::onChange(this, [this] { refreshTrades(); });
     // A notification when a swap ends, also with the Swap tab closed (the
     // statuses at startup are only remembered).
     connect(m_manager, &SwapManager::tradesChanged, this, &SwapWidget::notifyTradeChanges);
@@ -1148,9 +1150,9 @@ void SwapWidget::refreshTrades() {
         auto *item = new QTreeWidgetItem(ui->tree_trades);
         item->setText(TradeDate, t.createdAt.toLocalTime().toString("yyyy-MM-dd HH:mm"));
         item->setText(TradePair, QString("%1 → %2").arg(t.from.ticker.toUpper(), t.to.ticker.toUpper()));
-        item->setText(TradeSent, t.amountFrom);
+        item->setText(TradeSent, privacy::amount(t.amountFrom));
         item->setTextAlignment(TradeSent, Qt::AlignRight | Qt::AlignVCenter);
-        item->setText(TradeReceived, t.amountTo);
+        item->setText(TradeReceived, privacy::amount(t.amountTo));
         item->setTextAlignment(TradeReceived, Qt::AlignRight | Qt::AlignVCenter);
         item->setText(TradeStatusCol, tradeStatusText(t));
         if (needsSupport(t.status)) {

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: The Biscuit developers
 
 #include "CoinHistorySwitcher.h"
+#include "utils/Privacy.h"
 
 #include <utility>
 #include <vector>
@@ -161,6 +162,7 @@ CoinHistorySwitcher::CoinHistorySwitcher(Wallet *wallet, QWidget *moneroPage, QW
     connect(conf(), &Config::changed, this, [this](Config::ConfigKey key) {
         if (key == Config::preferredFiatCurrency) refresh();
     });
+    privacy::onChange(this, [this] { refresh(); });
     refresh();
 }
 
@@ -242,7 +244,7 @@ void CoinHistorySwitcher::fillCoinTree(QTreeWidget *tree, const CoinParams &para
                 item->setIcon(ColCoin, icons()->icon(params.name.toLower() + ".png"));
                 item->setText(ColCoin, params.ticker);
                 item->setText(ColWallet, entry.name);
-                item->setText(ColAmount, amount);
+                item->setText(ColAmount, privacy::text(amount));
                 item->setTextAlignment(ColAmount, Qt::AlignRight | Qt::AlignVCenter);
                 item->setText(ColStatus, statusText(e.height <= 0, false, confirmations, 6));
                 item->setText(ColTx, e.txid);
@@ -290,11 +292,11 @@ void CoinHistorySwitcher::fillEthereumTrees() {
                 item->setIcon(ColCoin, ethereumAssetIcon(id));
                 item->setText(ColCoin, eth::assetName(id));
                 item->setText(ColWallet, entry.name);
-                item->setText(ColAmount, amount);
+                item->setText(ColAmount, privacy::text(amount));
                 item->setTextAlignment(ColAmount, Qt::AlignRight | Qt::AlignVCenter);
                 if (!e.incoming && e.fee > 0) {
                     const QString fee = eth::formatAmount(e.fee, eth::etherDecimals);
-                    item->setToolTip(ColAmount, QString("Network fee: %1 ETH%2").arg(fee, fiatValue("ETH", fee)));
+                    item->setToolTip(ColAmount, privacy::text(QString("Network fee: %1 ETH%2").arg(fee, fiatValue("ETH", fee))));
                 }
                 item->setText(ColStatus, status);
                 item->setText(ColTx, hash);
@@ -327,11 +329,11 @@ void CoinHistorySwitcher::fillSolanaTree() {
                 item->setIcon(ColCoin, assetIcon("SOL"));
                 item->setText(ColCoin, "SOL");
                 item->setText(ColWallet, entry.name);
-                item->setText(ColAmount, amount);
+                item->setText(ColAmount, privacy::text(amount));
                 item->setTextAlignment(ColAmount, Qt::AlignRight | Qt::AlignVCenter);
                 if (!e.incoming && e.fee > 0) {
                     const QString fee = sol::formatAmount(e.fee);
-                    item->setToolTip(ColAmount, QString("Network fee: %1 SOL%2").arg(fee, fiatValue("SOL", fee)));
+                    item->setToolTip(ColAmount, privacy::text(QString("Network fee: %1 SOL%2").arg(fee, fiatValue("SOL", fee))));
                 }
                 if (!e.counterparty.isEmpty()) {
                     item->setToolTip(ColTx, QString("%1 %2").arg(e.incoming ? "From" : "To", sol::addressText(e.counterparty)));
@@ -375,11 +377,11 @@ void CoinHistorySwitcher::fillTronTrees() {
                 item->setIcon(ColCoin, ethereumAssetIcon(id));
                 item->setText(ColCoin, token ? assetDisplayName(id) : QString("TRX"));
                 item->setText(ColWallet, entry.name);
-                item->setText(ColAmount, amount);
+                item->setText(ColAmount, privacy::text(amount));
                 item->setTextAlignment(ColAmount, Qt::AlignRight | Qt::AlignVCenter);
                 if (!e.incoming && e.fee > 0) {
                     const QString fee = eth::formatAmount(e.fee, tron::trxDecimals);
-                    item->setToolTip(ColAmount, QString("Network fee: %1 TRX burned").arg(fee));
+                    item->setToolTip(ColAmount, privacy::text(QString("Network fee: %1 TRX burned").arg(fee)));
                 }
                 if (!e.counterparty.isEmpty()) {
                     item->setToolTip(ColTx, QString("%1 %2").arg(e.incoming ? "From" : "To", tron::addressText(e.counterparty)));
@@ -411,8 +413,8 @@ void CoinHistorySwitcher::refresh() {
             item->setData(ColDate, TickerRole, "XMR");
             item->setIcon(ColCoin, PixelIcons::icon("monero"));
             item->setText(ColCoin, "XMR");
-            item->setText(ColAmount, QString("%1%2 XMR").arg(row.balanceDelta < 0 ? "-" : "+",
-                    WalletManager::displayAmount(quint64(std::llabs(row.balanceDelta)), false)));
+            item->setText(ColAmount, privacy::text(QString("%1%2 XMR").arg(row.balanceDelta < 0 ? "-" : "+",
+                    WalletManager::displayAmount(quint64(std::llabs(row.balanceDelta)), false))));
             item->setTextAlignment(ColAmount, Qt::AlignRight | Qt::AlignVCenter);
             item->setText(ColStatus, statusText(row.pending, row.failed, row.confirmations, row.confirmationsRequired()));
             item->setText(ColTx, row.hash);

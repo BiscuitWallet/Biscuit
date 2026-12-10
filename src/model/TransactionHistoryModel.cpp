@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: The Monero Project
 
 #include "TransactionHistoryModel.h"
+#include "utils/Privacy.h"
 #include "TransactionHistory.h"
 #include "constants.h"
 #include "utils/config.h"
@@ -14,6 +15,9 @@ TransactionHistoryModel::TransactionHistoryModel(QObject *parent)
     : QAbstractTableModel(parent),
     m_transactionHistory(nullptr)
 {
+    privacy::onChange(this, [this] {
+        if (rowCount() > 0) emit dataChanged(index(0, Column::Amount), index(rowCount() - 1, Column::Amount), {Qt::DisplayRole});
+    });
 }
 
 void TransactionHistoryModel::setTransactionHistory(TransactionHistory *th) {
@@ -148,7 +152,7 @@ QVariant TransactionHistoryModel::parseTransactionInfo(const TransactionRow &tIn
             }
             QString amount = QString::number(tInfo.balanceDelta / constants::cdiv, 'f', conf()->get(Config::amountPrecision).toInt());
             amount = (tInfo.balanceDelta < 0) ? amount : "+" + amount;
-            return amount;
+            return role == Qt::DisplayRole ? privacy::text(amount) : amount;
         }
         case Column::TxID: {
             if (conf()->get(Config::historyShowFullTxid).toBool()) {

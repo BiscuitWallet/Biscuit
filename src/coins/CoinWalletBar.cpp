@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // SPDX-FileCopyrightText: The Biscuit developers
 
+#include "utils/Privacy.h"
 #include "CoinWalletBar.h"
 
 #include <QButtonGroup>
@@ -33,11 +34,12 @@ CoinWalletBar::CoinWalletBar(CoinVault *vault, const CoinParams &params, QWidget
         connect(m_vault, signal, this, &CoinWalletBar::rebuild);
     }
     connect(m_vault, &CoinVault::walletUpdated, this, &CoinWalletBar::updateBalances);
+    privacy::onChange(this, [this] { updateBalances(); });
     rebuild();
 }
 
 QString CoinWalletBar::format(quint64 amount) const {
-    return QString("%1 %2").arg(swap::amount::fromAtomic(amount, m_params.decimals), m_params.ticker);
+    return QString("%1 %2").arg(privacy::amount(swap::amount::fromAtomic(amount, m_params.decimals)), m_params.ticker);
 }
 
 namespace {
@@ -47,11 +49,11 @@ namespace {
         if (!wallet || !asset) {
             return {};
         }
-        return QString("%1 %2").arg(eth::formatAmount(wallet->balance(asset->symbol), asset->decimals), eth::assetName(assetId));
+        return QString("%1 %2").arg(privacy::amount(eth::formatAmount(wallet->balance(asset->symbol), asset->decimals)), eth::assetName(assetId));
     }
 
     QString solanaText(const SolWallet *sol) {
-        return QString("%1 SOL").arg(sol::formatAmount(sol->balance()));
+        return QString("%1 SOL").arg(privacy::amount(sol::formatAmount(sol->balance())));
     }
 
     const EthWallet *walletOf(const CoinVault::Entry &entry, const QString &assetId) {
@@ -60,7 +62,7 @@ namespace {
     }
 
     QString tronText(const TronWallet *trx) {
-        return QString("%1 TRX").arg(eth::formatAmount(trx->balance(), tron::trxDecimals));
+        return QString("%1 TRX").arg(privacy::amount(eth::formatAmount(trx->balance(), tron::trxDecimals)));
     }
 
     // An asset of the tabs in `entry` if its coin holds it, otherwise in the
@@ -100,9 +102,9 @@ namespace {
             const eth::u128 amount = amountIn(vault, entry, id);
             total += amount;
             decimals = asset->decimals;
-            parts << QString("%1 on %2").arg(eth::formatAmount(amount, asset->decimals), asset->network);
+            parts << QString("%1 on %2").arg(privacy::amount(eth::formatAmount(amount, asset->decimals)), asset->network);
         }
-        QString text = QString("%1 %2").arg(eth::formatAmount(total, decimals), symbol);
+        QString text = QString("%1 %2").arg(privacy::amount(eth::formatAmount(total, decimals)), symbol);
         if (detail && ids.size() > 1) {
             text += QString(" (%1)").arg(parts.join(" · "));
         }
@@ -114,7 +116,7 @@ namespace {
         return entry.eth ? ethereumText(walletOf(entry, asset), asset)
                : entry.sol ? solanaText(entry.sol)
                : entry.trx ? tronText(entry.trx)
-                           : QString("%1 %2").arg(swap::amount::fromAtomic(entry.wallet->balance().total(), params.decimals), params.ticker);
+                           : QString("%1 %2").arg(privacy::amount(swap::amount::fromAtomic(entry.wallet->balance().total(), params.decimals)), params.ticker);
     }
 
     // What a wallet holds, every asset there is some of; empty: nothing.
@@ -130,7 +132,7 @@ namespace {
         } else if (entry.trx) {
             for (const QString asset : {"TRX", "USDT"}) {
                 if (entry.trx->balance(asset) > 0) {
-                    held << QString("%1 %2").arg(eth::formatAmount(entry.trx->balance(asset), TronWallet::decimals(asset)), asset);
+                    held << QString("%1 %2").arg(privacy::amount(eth::formatAmount(entry.trx->balance(asset), TronWallet::decimals(asset))), asset);
                 }
             }
         } else if (entry.wallet && entry.wallet->balance().total() > 0) {
@@ -189,7 +191,7 @@ void CoinWalletBar::updateBalances() {
         QString text;
         if (trx && m_asset == tronUsdtId) {
             // USDT, and the TRX that pays its fees.
-            text = QString("Balance: <b>%1 USDT</b> · %2").arg(eth::formatAmount(trx->balance("USDT"), TronWallet::decimals("USDT")),
+            text = QString("Balance: <b>%1 USDT</b> · %2").arg(privacy::amount(eth::formatAmount(trx->balance("USDT"), TronWallet::decimals("USDT"))),
                                                               tronText(trx));
         } else if (trx) {
             text = QString("Balance: <b>%1</b>").arg(tronText(trx));

@@ -414,6 +414,45 @@ icon("tron", {"r": (235, 0, 41), "w": WHITE}, [
     "................",
 ])
 
+# Amounts shown: an open eye.
+icon("eye", {"w": WHITE, "b": BLUE, "d": (25, 70, 140)}, [
+    "................",
+    "................",
+    "................",
+    ".....kkkkkk.....",
+    "...kkwwwwwwkk...",
+    "..kwwwwbbwwwwk..",
+    ".kwwwwbbbbwwwwk.",
+    "kwwwwbbddbbwwwwk",
+    "kwwwwbbddbbwwwwk",
+    ".kwwwwbbbbwwwwk.",
+    "..kwwwwbbwwwwk..",
+    "...kkwwwwwwkk...",
+    ".....kkkkkk.....",
+    "................",
+    "................",
+    "................",
+])
+
+# Amounts hidden: the same eye, its lid closed, lashes down.
+icon("eye_closed", {"w": WHITE, "g": GREY_LIGHT}, [
+    "................",
+    "................",
+    "................",
+    "................",
+    ".....kkkkkk.....",
+    "...kkwwwwwwkk...",
+    "..kwwwwwwwwwwk..",
+    ".kwwwwwwwwwwwwk.",
+    "kggggggggggggggk",
+    "kkkkkkkkkkkkkkkk",
+    ".k..k..kk..k..k.",
+    "k..k...kk...k..k",
+    "................",
+    "................",
+    "................",
+    "................",
+])
 # --- Settings pages -------------------------------------------------------------
 
 # Appearance: a painter's palette.

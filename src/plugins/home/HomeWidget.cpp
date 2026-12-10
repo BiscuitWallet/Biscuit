@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: The Monero Project
 
 #include "HomeWidget.h"
+#include "utils/Privacy.h"
 #include "ui_HomeWidget.h"
 
 #include <algorithm>
@@ -114,6 +115,7 @@ HomeWidget::HomeWidget(Wallet *wallet, QWidget *parent)
     connect(conf(), &Config::changed, this, [updateRecentVisibility](Config::ConfigKey key) {
         if (key == Config::homeRecentActivity) updateRecentVisibility();
     });
+    privacy::onChange(this, [this] { updateRecent(); });
 
     if (m_wallet) {
         connect(m_wallet->history(), &TransactionHistory::refreshFinished, this, &HomeWidget::updateRecent);
@@ -197,7 +199,8 @@ void HomeWidget::updateRecent() {
         item->setText(0, a.time.isValid() ? a.time.toLocalTime().toString("yyyy-MM-dd HH:mm") : QString("Pending"));
         item->setIcon(1, coinIcon(a.ticker));
         item->setText(1, a.ticker);
-        item->setText(2, a.amount);
+        // "+1.5 XMR" → "•••• XMR" while amounts are hidden.
+        item->setText(2, privacy::text(a.amount));
         item->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
         item->setText(3, a.status);
     }

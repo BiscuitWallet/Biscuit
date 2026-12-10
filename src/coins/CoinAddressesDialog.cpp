@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: The Biscuit developers
 
 #include "CoinAddressesDialog.h"
+#include "utils/Privacy.h"
 
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -95,7 +96,7 @@ void CoinAddressesDialog::refresh() {
     const auto chain = HdAccount::Chain(m_chain->currentData().toInt());
     const CoinParams &params = m_coin->params();
     auto format = [&params](quint64 sats) {
-        return QString("%1 %2").arg(biscuit::swap::amount::fromAtomic(sats, params.decimals), params.ticker);
+        return QString("%1 %2").arg(privacy::amount(biscuit::swap::amount::fromAtomic(sats, params.decimals)), params.ticker);
     };
     const QString shown = m_coin->receiveAddress();
 

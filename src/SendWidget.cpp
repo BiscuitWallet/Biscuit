@@ -21,6 +21,7 @@
 
 #include "ColorScheme.h"
 #include "constants.h"
+#include "utils/Privacy.h"
 #include "utils/AppData.h"
 #include "utils/config.h"
 #include "Icons.h"
@@ -118,6 +119,10 @@ SendWidget::SendWidget(Wallet *wallet, QWidget *parent)
     ui->formLayout->insertRow(2 + m_walletBars.size(), m_networkPicker);
     connect(m_networkPicker, &biscuit::coins::NetworkPicker::currentAssetChanged, this, &SendWidget::updateCoinMode);
     connect(m_wallet, &Wallet::balanceUpdated, this, &SendWidget::updateXmrBalance);
+    privacy::onChange(this, [this] {
+        updateXmrBalance();
+        updateCoinFeeLabel();
+    });
     updateXmrBalance();
     connect(m_coinPicker, &biscuit::coins::CoinPicker::currentIndexChanged, this, &SendWidget::updateCoinMode);
     for (auto signal : {&biscuit::coins::CoinVault::unlocked, &biscuit::coins::CoinVault::locked,
@@ -375,10 +380,10 @@ void SendWidget::updateAddressCheck() {
 void SendWidget::updateXmrBalance() {
     const quint64 total = m_wallet->balance();
     const quint64 unlocked = m_wallet->unlockedBalance();
-    QString text = QString("Balance: <b>%1 XMR</b>").arg(WalletManager::displayAmount(total, false));
+    QString text = QString("Balance: <b>%1 XMR</b>").arg(privacy::amount(WalletManager::displayAmount(total, false)));
     if (total > unlocked) {
         // Coins received recently are spendable after 10 confirmations (~20 min).
-        text += QString(" (%1 XMR spendable now)").arg(WalletManager::displayAmount(unlocked, false));
+        text += QString(" (%1 XMR spendable now)").arg(privacy::amount(WalletManager::displayAmount(unlocked, false)));
     }
     m_xmrBalance->setText(text);
 }
@@ -420,7 +425,7 @@ void SendWidget::updateCoinFeeLabel() {
             const QString on = mainnet ? QString() : QString(" on %1").arg(asset->network->name);
             text += QString("<br><span style=\"color: #c0392b;\">This wallet has %1 ETH%2: not enough for the network fee. "
                             "Receive a little ETH%2 on this address first.</span>")
-                    .arg(biscuit::coins::eth::formatAmount(eth->balance("ETH"), biscuit::coins::eth::etherDecimals), on);
+                    .arg(privacy::amount(biscuit::coins::eth::formatAmount(eth->balance("ETH"), biscuit::coins::eth::etherDecimals)), on);
         }
         m_coinFeeRate->setText(text);
         return;
@@ -460,7 +465,7 @@ void SendWidget::updateCoinFeeLabel() {
         if (fee && trx && token && trx->balance() < *fee) {
             text += QString("<br><span style=\"color: #c0392b;\">This wallet has %1 TRX: not enough for the network fee. "
                             "Receive some TRX on this address first.</span>")
-                    .arg(eth::formatAmount(trx->balance(), tron::trxDecimals));
+                    .arg(privacy::amount(eth::formatAmount(trx->balance(), tron::trxDecimals)));
         }
         // The same asset on Arbitrum, for a fraction of the price.
         if (token && fee && *fee > 0) {
@@ -469,7 +474,7 @@ void SendWidget::updateCoinFeeLabel() {
                 if (!other || other->network != eth::arbitrumOne().name || vault->selectedAssetBalance(id) == 0) continue;
                 text += QString("<br><span style=\"color: gray;\">You also have %1 %2 on Arbitrum, where a send costs less than "
                                 "a cent: if the recipient accepts it, ask for their Arbitrum address (0x…).</span>")
-                        .arg(eth::formatAmount(vault->selectedAssetBalance(id), other->decimals), asset);
+                        .arg(privacy::amount(eth::formatAmount(vault->selectedAssetBalance(id), other->decimals)), asset);
             }
         }
         m_coinFeeRate->setText(text);
