@@ -60,6 +60,16 @@ QJsonObject request(int id, const QString &method, const QJsonArray &params) {
     return {{"jsonrpc", "2.0"}, {"id", id}, {"method", method}, {"params", params}};
 }
 
+bool refused(int httpStatus, const QJsonValue &reply) {
+    if (!reply.isObject() || httpStatus == 0 || httpStatus == 401 || httpStatus == 402 || httpStatus == 403
+        || httpStatus == 404 || httpStatus == 408 || httpStatus == 429 || httpStatus >= 500) {
+        return true;
+    }
+    // Some say it with a 200: method not found, limit exceeded, "cannot fulfill".
+    const int code = reply.toObject().value("error").toObject().value("code").toInt();
+    return code == -32601 || code == -32005 || code == -32046 || code == 429;
+}
+
 std::optional<QJsonValue> result(const QJsonValue &reply, int id, QString *error) {
     const QJsonObject obj = reply.toObject();
     if (obj.value("id").toInt(-1) != id) {

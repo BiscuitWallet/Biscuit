@@ -94,6 +94,7 @@ private:
     bool m_running = false;
     Status m_status = Status::Disconnected;
     QTimer m_timer;
+    int m_nodeRetries = 0;        // failed in a row before the first balance
     quint64 m_generation = 0;
 
     quint64 m_balance = 0;

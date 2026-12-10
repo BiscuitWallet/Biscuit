@@ -128,6 +128,7 @@ private:
     bool m_running = false;
     Status m_status = Status::Disconnected;
     QTimer m_timer;
+    int m_nodeRetries = 0;        // failed in a row before the first balance
     quint64 m_generation = 0;     // replies of an older refresh are dropped
 
     QHash<QString, eth::u128> m_balances;

@@ -65,6 +65,19 @@ private slots:
         QVERIFY(!rpc::batchResult(batch, 3).has_value());
     }
 
+    void nodeRefusals() {
+        // As eth.drpc.org and rpc.flashbots.net answered on 2026-12-10.
+        QVERIFY(rpc::refused(429, json(R"({"id":1,"jsonrpc":"2.0","error":{"message":"You reached Public endpoint rate limit, please upgrade to paid plan","code":15}})")));
+        QVERIFY(rpc::refused(403, json(R"({"jsonrpc":"2.0","error":{"code":-32601,"message":"rpc method is not whitelisted"},"id":1})")));
+        QVERIFY(rpc::refused(200, json(R"({"jsonrpc":"2.0","error":{"code":-32601,"message":"rpc method is not whitelisted"},"id":1})")));
+        QVERIFY(rpc::refused(0, QJsonValue()));
+        QVERIFY(rpc::refused(200, QJsonValue()));   // a web page, not JSON
+        // Answers, even when they say no.
+        QVERIFY(!rpc::refused(200, json(R"({"jsonrpc":"2.0","result":"0x0","id":1})")));
+        QVERIFY(!rpc::refused(200, json(R"({"jsonrpc":"2.0","error":{"code":3,"message":"execution reverted"},"id":1})")));
+        QVERIFY(!rpc::refused(400, json(R"({"jsonrpc":"2.0","error":{"code":-32000,"message":"insufficient funds for transfer"},"id":1})")));
+    }
+
     void feeHistory() {
         // publicnode.com, 2026-10-08: base fee of the next block 0.58 gwei.
         const auto fees = parseFeeHistory(json(R"({"baseFeePerGas":["0x23292dac","0x21e17641","0x21692f77","0x2210adfb","0x2381c98d","0x22a392d6"],"gasUsedRatio":[0.35,0.44,0.57,0.66,0.40],"oldestBlock":"0x18efc08","reward":[["0x1183c0c9"],["0x1f9021fb"],["0xf70c656"],["0xf70c656"],["0x8f0d180"]]})"));

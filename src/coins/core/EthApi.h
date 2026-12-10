@@ -31,6 +31,10 @@ namespace rpc {
     QJsonObject request(int id, const QString &method, const QJsonArray &params = {});
     // The "result" of the reply to request `id`, or the node's error.
     std::optional<QJsonValue> result(const QJsonValue &reply, int id, QString *error = nullptr);
+    // True when the node refused to work (rate limit, blocked, method not
+    // offered) rather than answered the question: another node may answer.
+    // `httpStatus` 0: no HTTP answer at all.
+    bool refused(int httpStatus, const QJsonValue &reply);
     // Same, for one request of a batch (an array of replies, in any order).
     std::optional<QJsonValue> batchResult(const QJsonArray &replies, int id, QString *error = nullptr);
 }

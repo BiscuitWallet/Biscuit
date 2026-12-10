@@ -25,6 +25,11 @@ namespace rpc = eth::rpc;   // plain JSON-RPC 2.0, as Ethereum's
 
 namespace {
     constexpr int refreshIntervalMs = 30 * 1000;
+    // A first balance that failed is asked again after 3 s, 6 s, 12 s…
+    constexpr int nodeRetryMs = 3 * 1000;
+    // A node that does not answer: the next one (Tor is slower).
+    int timeoutMs() { return conf()->get(Config::proxy).toInt() == Config::Proxy::Tor ? 40 * 1000 : 12 * 1000; }
+    void abortLate(QNetworkReply *reply) { QTimer::singleShot(timeoutMs(), reply, &QNetworkReply::abort); }
     // Signatures listed per refresh; the first sync goes further back, once.
     constexpr int recentSignatures = 20;
     constexpr int deepSyncSignatures = 200;
@@ -201,10 +206,12 @@ void SolWallet::call(const QString &method, const QJsonArray &params, RpcDone do
         done(std::nullopt, "Solana is offline");
         return;
     }
+    abortLate(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply, id, method, params, done, attempt, list, node] {
         reply->deleteLater();
         const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-        if (reply->error() != QNetworkReply::NoError && !doc.isObject()) {
+        const QJsonValue answer = doc.isObject() ? QJsonValue(doc.object()) : QJsonValue();
+        if (rpc::refused(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), answer)) {
             // This node is down, limits us or blocks us: the next one, once round.
             if (m_node % list.size() == node) {
                 m_node = (node + 1) % list.size();
@@ -212,7 +219,11 @@ void SolWallet::call(const QString &method, const QJsonArray &params, RpcDone do
             if (attempt + 1 < list.size()) {
                 call(method, params, done, attempt + 1);
             } else {
-                done(std::nullopt, "No Solana node answered. Check your connection.");
+                // The reason the last one gave, if any.
+                QString reason;
+                rpc::result(answer, id, &reason);
+                done(std::nullopt, answer.isObject() && !reason.isEmpty() ? reason
+                                   : QString("No Solana node answered. Check your connection."));
             }
             return;
         }
@@ -241,9 +252,20 @@ void SolWallet::refreshNode() {
             if (m_node == node) {
                 m_node = (m_node + 1) % std::max<int>(1, nodes().size());
             }
-            if (m_status != Status::Synchronized) setStatus(Status::Connecting);
+            if (m_status != Status::Synchronized) {
+                // No balance yet: again soon, not at the next turn.
+                setStatus(Status::Connecting);
+                const int delay = nodeRetryMs << std::min(m_nodeRetries++, 3);
+                QTimer::singleShot(delay, this, [this, generation] {
+                    if (m_running && networkAllowed() && generation == m_generation) {
+                        ++m_generation;
+                        refreshNode();
+                    }
+                });
+            }
             return;
         }
+        m_nodeRetries = 0;
         const bool changed = m_balance != *state->balance;
         m_balance = *state->balance;
         m_priorityFee = state->priorityFee;

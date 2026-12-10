@@ -23,6 +23,11 @@ using namespace eth;
 
 namespace {
     constexpr int refreshIntervalMs = 30 * 1000;
+    // A first balance that failed is asked again after 3 s, 6 s, 12 s…
+    constexpr int nodeRetryMs = 3 * 1000;
+    // A node that does not answer: the next one (Tor is slower).
+    int timeoutMs() { return conf()->get(Config::proxy).toInt() == Config::Proxy::Tor ? 40 * 1000 : 12 * 1000; }
+    void abortLate(QNetworkReply *reply) { QTimer::singleShot(timeoutMs(), reply, &QNetworkReply::abort); }
     // First sync of a wallet: up to 10 pages of 50 per source (ETH, USDT, USDC).
     constexpr int deepSyncPages = 10;
     // A node asking for more than this per gas is wrong or lying: refused
@@ -251,10 +256,12 @@ void EthWallet::call(const QString &method, const QJsonArray &params, RpcDone do
         done(std::nullopt, QString("%1 is offline").arg(m_network.name));
         return;
     }
+    abortLate(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply, id, method, params, done, attempt, list, node] {
         reply->deleteLater();
         const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-        if (reply->error() != QNetworkReply::NoError && !doc.isObject()) {
+        const QJsonValue answer = doc.isObject() ? QJsonValue(doc.object()) : QJsonValue();
+        if (rpc::refused(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), answer)) {
             // This node is down or blocks us: the next one, once round. Calls made
             // together fail together: only the first moves on, the others follow it.
             if (m_node % list.size() == node) {
@@ -263,7 +270,11 @@ void EthWallet::call(const QString &method, const QJsonArray &params, RpcDone do
             if (attempt + 1 < list.size()) {
                 call(method, params, done, attempt + 1);
             } else {
-                done(std::nullopt, QString("No %1 node answered. Check your connection.").arg(m_network.name));
+                // The reason the last one gave, if any.
+                QString reason;
+                rpc::result(answer, id, &reason);
+                done(std::nullopt, answer.isObject() && !reason.isEmpty() ? reason
+                                   : QString(QString("No %1 node answered. Check your connection.").arg(m_network.name)));
             }
             return;
         }
@@ -309,9 +320,20 @@ void EthWallet::refreshNode() {
             if (m_node == node) {
                 m_node = (m_node + 1) % std::max<int>(1, nodes().size());
             }
-            if (m_status != Status::Synchronized) setStatus(Status::Connecting);
+            if (m_status != Status::Synchronized) {
+                // No balance yet: again soon, not at the next turn.
+                setStatus(Status::Connecting);
+                const int delay = nodeRetryMs << std::min(m_nodeRetries++, 3);
+                QTimer::singleShot(delay, this, [this, generation] {
+                    if (m_running && networkAllowed() && generation == m_generation) {
+                        ++m_generation;
+                        refreshNode();
+                    }
+                });
+            }
             return;
         }
+        m_nodeRetries = 0;
         m_balances = state->balances;
         m_fees = state->fees;
         if (state->transferGas) m_transferGas = *state->transferGas;
