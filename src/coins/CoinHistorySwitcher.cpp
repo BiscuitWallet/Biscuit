@@ -379,7 +379,7 @@ void CoinHistorySwitcher::fillTronTrees() {
                 item->setTextAlignment(ColAmount, Qt::AlignRight | Qt::AlignVCenter);
                 if (!e.incoming && e.fee > 0) {
                     const QString fee = eth::formatAmount(e.fee, tron::trxDecimals);
-                    item->setToolTip(ColAmount, QString("Network fee: %1 TRX burned%2").arg(fee, fiatValue("TRX", fee)));
+                    item->setToolTip(ColAmount, QString("Network fee: %1 TRX burned").arg(fee));
                 }
                 if (!e.counterparty.isEmpty()) {
                     item->setToolTip(ColTx, QString("%1 %2").arg(e.incoming ? "From" : "To", tron::addressText(e.counterparty)));

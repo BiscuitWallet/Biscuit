@@ -539,7 +539,7 @@ void CoinSendController::sendTron(QWidget *parent, const QString &asset, const Q
                           ? QString("From: Tron wallet \"%1\"\n").arg(m_vault->selectedName(tronCoin())) : QString();
         details += QString("To: %1\n").arg(tron::addressText(plan->recipient));
         details += token ? "Network: Tron (TRC-20)\n" : "Network: Tron\n";
-        details += QString("Network fee: %1 TRX%2 burned\n").arg(feeValue, fiatValue("TRX", feeValue));
+        details += QString("Network fee: %1 TRX burned\n").arg(feeValue);
         if (token) {
             const QString limit = eth::formatAmount(plan->feeLimit, tron::trxDecimals);
             details += QString("At most: %1 TRX if the token contract asks for more energy\n").arg(limit);

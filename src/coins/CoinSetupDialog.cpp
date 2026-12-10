@@ -22,7 +22,6 @@
 
 #include "Bip39.h"
 #include "CoinParams.h"
-#include "CoinSendController.h"
 #include "CoinVault.h"
 #include "utils/Utils.h"
 
@@ -423,13 +422,8 @@ namespace {
         return true;
     }
 
-    // What a USDT send costs on Tron (2026): in money when the price is known.
-    QString tronUsdtFeeText() {
-        const QString low = fiatAmount("TRX", "6.5"), high = fiatAmount("TRX", "13");
-        return low.isEmpty() || high.isEmpty()
-               ? QString("about 7 TRX, or 13 TRX if the recipient has no USDT yet")
-               : QString("about %1 (6.5 TRX), or %2 (13 TRX) if the recipient has no USDT yet").arg(low, high);
-    }
+    // What a USDT send costs on Tron (2026).
+    const QString tronUsdtFeeText = QStringLiteral("about 7 TRX, or 13 TRX if the recipient has no USDT yet");
 
     // A network offered for an asset: its name, the name exchanges give it,
     // and what choosing it means.
@@ -440,7 +434,7 @@ namespace {
     };
     NetworkChoice networkChoice(const AssetInfo &asset) {
         if (asset.coin->tron) {
-            return {"Tron (TRC-20)", QString("Sending costs %1.").arg(tronUsdtFeeText()),
+            return {"Tron (TRC-20)", QString("Sending costs %1.").arg(tronUsdtFeeText),
                     "Accepted almost everywhere. Fees are paid in TRX, from your Tron wallet (T… address)."};
         }
         if (asset.network == eth::arbitrumOne().name) {
@@ -620,7 +614,7 @@ bool addAssetToWallet(CoinVault *vault, const QString &ticker, QWidget *parent) 
             "USDT here is USDT on the Tron network (TRC-20), on the same address as your Tron wallet (T…).\n\n"
             "Network fees are paid in TRX, not in USDT: a send costs %1. This address "
             "needs some TRX before it can send USDT. Receiving costs nothing.\n\n"
-            "Only receive USDT sent on the Tron network: when withdrawing from an exchange, choose TRC-20.").arg(tronUsdtFeeText()));
+            "Only receive USDT sent on the Tron network: when withdrawing from an exchange, choose TRC-20.").arg(tronUsdtFeeText));
         auto *add = box.addButton("Add USDT (Tron)", QMessageBox::AcceptRole);
         box.addButton(QMessageBox::Cancel);
         box.setDefaultButton(add);

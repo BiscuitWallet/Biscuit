@@ -444,10 +444,7 @@ void SendWidget::updateCoinFeeLabel() {
         const auto fee = exact ? exact : range ? std::optional<qint64>(range->toHolder)
                          : trx ? trx->estimatedFee(asset) : std::nullopt;
         const auto priced = [](qint64 sun) {
-            const QString value = eth::formatAmount(tron::u128(sun), tron::trxDecimals);
-            const QString burned = QString("%1 TRX").arg(value.toDouble(), 0, 'f', 2);
-            const QString money = fiatAmount("TRX", value);
-            return money.isEmpty() ? burned : QString("≈ %1 (%2)").arg(money, burned);
+            return QString("%1 TRX").arg(eth::formatAmount(tron::u128(sun), tron::trxDecimals).toDouble(), 0, 'f', 2);
         };
         QString text;
         if (fee && *fee == 0) {
