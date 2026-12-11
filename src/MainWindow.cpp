@@ -221,7 +221,6 @@ void MainWindow::initStatusBar() {
         this->updateBalance();
     });
     showEye();
-    this->statusBar()->addPermanentWidget(eyeButton);
 
     m_statusLabelBalance = new ClickableLabel(this);
     m_statusLabelBalance->setText("Balance: 0 XMR");
@@ -283,6 +282,7 @@ void MainWindow::initStatusBar() {
     m_statusBtnProxySettings = new StatusBarButton(PixelIcons::icon("tor_off"), "Proxy settings", this);
     connect(m_statusBtnProxySettings, &StatusBarButton::clicked, this, &MainWindow::menuProxySettingsClicked);
     this->statusBar()->addPermanentWidget(m_statusBtnProxySettings);
+    this->statusBar()->addPermanentWidget(eyeButton);   // right of Tor, last in the corner
     this->onProxySettingsChanged();
 
     m_statusBtnHwDevice = new StatusBarButton(this->hardwareDevicePairedIcon(), this->getHardwareDevice(), this);

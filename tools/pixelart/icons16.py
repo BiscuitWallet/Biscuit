@@ -414,45 +414,47 @@ icon("tron", {"r": (235, 0, 41), "w": WHITE}, [
     "................",
 ])
 
-# Amounts shown: an open eye.
-icon("eye", {"w": WHITE, "b": BLUE, "d": (25, 70, 140)}, [
+# Amounts shown: an open eye, narrow and quiet (12 px, greys) beside the
+# status icons.
+icon("eye", {"w": GREY_LIGHT, "b": GREY, "d": (60, 60, 60)}, [
     "................",
     "................",
     "................",
-    ".....kkkkkk.....",
-    "...kkwwwwwwkk...",
-    "..kwwwwbbwwwwk..",
-    ".kwwwwbbbbwwwwk.",
-    "kwwwwbbddbbwwwwk",
-    "kwwwwbbddbbwwwwk",
-    ".kwwwwbbbbwwwwk.",
-    "..kwwwwbbwwwwk..",
-    "...kkwwwwwwkk...",
-    ".....kkkkkk.....",
+    "................",
+    "................",
+    "......kkkk......",
+    "....kkwwwwkk....",
+    "...kwwbddbwwk...",
+    "..kwwwbddbwwwk..",
+    "...kwwbbbbwwk...",
+    "....kkwwwwkk....",
+    "......kkkk......",
+    "................",
     "................",
     "................",
     "................",
 ])
 
-# Amounts hidden: the same eye, its lid closed, lashes down.
-icon("eye_closed", {"w": WHITE, "g": GREY_LIGHT}, [
+# Amounts hidden: the same eye, closed, lashes down.
+icon("eye_closed", {"w": GREY_LIGHT}, [
     "................",
     "................",
     "................",
     "................",
-    ".....kkkkkk.....",
-    "...kkwwwwwwkk...",
-    "..kwwwwwwwwwwk..",
-    ".kwwwwwwwwwwwwk.",
-    "kggggggggggggggk",
-    "kkkkkkkkkkkkkkkk",
-    ".k..k..kk..k..k.",
-    "k..k...kk...k..k",
+    "................",
+    "................",
+    "......kkkk......",
+    "....kkwwwwkk....",
+    "..kkwwwwwwwwkk..",
+    "..kkkkkkkkkkkk..",
+    "...k..k..k..k...",
+    "..k...k..k...k..",
     "................",
     "................",
     "................",
     "................",
 ])
+
 # --- Settings pages -------------------------------------------------------------
 
 # Appearance: a painter's palette.
