@@ -38,7 +38,7 @@ Biscuit started as a fork of [Feather Wallet](https://featherwallet.org), which 
 - **Solana** (SOL): the address Phantom and Solflare show for the same 12 words, public Solana nodes or your own.
 - **Tron** (TRX and USDT on Tron): the address TronLink and Trust Wallet show for the same 12 words, the exact network fee for each recipient before you send, public Tron nodes or your own.
 - **Safer sends**: look-alike addresses (address poisoning) spotted and shown in red before you send, notifications when a payment arrives or a swap ends, and every amount hidden with one shortcut.
-- **Swaps**: any pair of your coins through [Trocador](https://trocador.app) and exchanges Biscuit calls itself, offers from exchanges that ask for no identity checks (for Tron, which none of them offers, also exchanges that rarely ask, marked as such), ranked only by what you receive. In Tor mode, through our onion address.
+- **Swaps**: any pair of your coins through [Trocador](https://trocador.app) and exchanges Biscuit calls itself, offers from exchanges that ask for no identity checks, ranked only by what you receive. In Tor mode, through our onion address.
 - **Atomic swaps** (beta): Bitcoin to Monero directly with a market maker, using the [eigenwallet](https://eigenwallet.org) protocol. No exchange holds your coins along the way.
 - **Tor**: built in, for every connection, or only for prices and news. On Tails and Whonix, Biscuit uses the system's Tor. In Tor mode, prices, the Journal and updates come from our onion service.
 - **No account, no analytics, no crash reports.** Wallet files are encrypted with your password and stay on your computer.
