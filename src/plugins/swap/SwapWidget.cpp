@@ -4,6 +4,7 @@
 #include "SwapWidget.h"
 #include "ui_SwapWidget.h"
 
+#include <algorithm>
 #include <QFormLayout>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -63,6 +64,15 @@ namespace {
 
     // Only exchanges rated A by Trocador: no KYC, no identity checks.
     constexpr KycRating noKyc = KycRating::A;
+
+    // Tron (TRX, USDT on Tron): no exchange rated A offers it, so B is
+    // accepted there, and marked in the offers.
+    bool onTron(const Asset &asset) {
+        return (asset.ticker == "trx" && asset.network == "Mainnet") || asset.network == "TRC20";
+    }
+    KycRating minimumRating(const Asset &from, const Asset &to) {
+        return onTron(from) || onTron(to) ? KycRating::B : noKyc;
+    }
     enum TradeColumn { TradeDate = 0, TradePair, TradeSent, TradeReceived, TradeStatusCol, TradeExchange };
 
     constexpr int QuoteIndexRole = Qt::UserRole;
@@ -552,7 +562,7 @@ void SwapWidget::onGetOffers() {
     request.to = to;
     request.rateType = fixedRate() ? RateType::Fixed : RateType::Floating;
     (fixedRate() ? request.amountTo : request.amountFrom) = amount::normalize(amountText);
-    request.minKycRating = noKyc;
+    request.minKycRating = minimumRating(from, to);
 
     clearOffers();
     setBusy(true, "Asking swap partners for offers…");
@@ -571,7 +581,13 @@ void SwapWidget::onGetOffers() {
         ui->label_estimate->setText(best.rateType == RateType::Fixed
                                     ? QString("%1 %2").arg(best.amountFrom, best.from.ticker.toUpper())
                                     : QString("≈ %1 %2").arg(best.amountTo, best.to.ticker.toUpper()));
-        setBusy(false, ranked.size() == 1 ? "1 offer." : QString("%1 offers.").arg(ranked.size()));
+        QString status = ranked.size() == 1 ? "1 offer." : QString("%1 offers.").arg(ranked.size());
+        const bool rare = std::any_of(ranked.begin(), ranked.end(), [](const Quote &q) { return q.kycRating != KycRating::A; });
+        if (rare) {
+            status += " No exchange that never asks for ID offers Tron: those rated B rarely ask, but may "
+                      "ask before releasing a swap.";
+        }
+        setBusy(false, status);
     });
 }
 
@@ -598,6 +614,14 @@ void SwapWidget::showOffers() {
         const bool fixed = q.rateType == RateType::Fixed;
         auto *item = new QTreeWidgetItem(ui->tree_offers);
         item->setText(OfferExchange, q.exchange);
+        if (q.kycRating != KycRating::A) {
+            // Rated below A (Tron only): said in the row, not just in a tooltip.
+            item->setText(OfferExchange, QString("%1 · rated %2").arg(q.exchange, kycRatingToString(q.kycRating)));
+            item->setForeground(OfferExchange, QBrush(QColor("#c77c00")));
+            item->setToolTip(OfferExchange, QString("Rated %1 by Trocador: %2. It may ask for ID before releasing "
+                                                    "a swap. No exchange rated A offers Tron.")
+                             .arg(kycRatingToString(q.kycRating), kycRatingDescription(q.kycRating).toLower()));
+        }
         item->setText(OfferGet, fixed ? QString("%1 %2").arg(q.amountFrom, q.from.ticker.toUpper())
                                       : QString("%1 %2").arg(q.amountTo, q.to.ticker.toUpper()));
 
