@@ -1,0 +1,40 @@
+<html><body>
+<h1>Tron in Biscuit</h1>
+<p>Biscuit holds TRX, Tron&rsquo;s own coin, and USDT on Tron (TRC-20), the most used network for USDT. Like the other coins, both are optional: add them when you <a href="create-wallet.html">create your wallet</a>, or later with the <b>+</b> next to the coins on Send and Receive.</p>
+  <h2>Seed and address</h2>
+  <p>Your first Tron wallet comes from the same 12 words as your other coins, unless you gave it its own words when adding it. Biscuit uses the address TronLink and Trust Wallet show for these words, so the seed opens the same TRX and USDT there:</p>
+  <table border="0" cellspacing="0" cellpadding="5">
+    <thead><tr><th>Coin</th><th>Address</th><th>Path</th></tr></thead>
+    <tbody>
+      <tr><th>Tron</th><td>Starts with T, 34 characters</td><td><code>m/44&rsquo;/195&rsquo;/0&rsquo;/0/0</code></td></tr>
+    </tbody>
+  </table>
+  <p>One address receives both TRX and USDT on Tron, and it doesn&rsquo;t change after a payment. Tron addresses have a checksum: a typo makes the address invalid, and Biscuit refuses it. As with the other coins, you can keep several Tron wallets: <b>Add wallet</b>, above the address.</p>
+  <h2>USDT on Tron</h2>
+  <p>USDT on Tron gets its own tab, <b>USDT (Tron)</b>. Adding it adds your Tron wallet too, because its network fees are paid in TRX: keep a few TRX next to your USDT, or you can&rsquo;t send it.</p>
+  <p>When you withdraw USDT from an exchange to this address, choose <b>TRC-20</b> (or &ldquo;Tron&rdquo;) as the network. USDT sent on another network to a Tron address doesn&rsquo;t arrive here. Biscuit shows USDT only on Tron: other tokens sent to your Tron address aren&rsquo;t lost, but Biscuit doesn&rsquo;t show them; restore your 12 words in TronLink to reach them.</p>
+  <p>Biscuit also holds USDT on <a href="ethereum.html">Ethereum and Arbitrum</a>. On Arbitrum, a send costs a fraction of a cent: if you have USDT there too, Send says so when you send USDT on Tron.</p>
+  <h2>What sending costs</h2>
+  <p>Tron has no fee you choose. A transaction uses <i>bandwidth</i> (its size) and, for USDT, <i>energy</i> (the work of the token&rsquo;s contract). An address that has neither burns TRX to pay for them. Biscuit takes nothing from it.</p>
+  <table border="0" cellspacing="0" cellpadding="5">
+    <thead><tr><th>Send</th><th>Network fee</th></tr></thead>
+    <tbody>
+      <tr><th>TRX</th><td>Free for a couple of sends a day (each address gets some free bandwidth daily), otherwise about 0.3 TRX</td></tr>
+      <tr><th>TRX to an address never used</th><td>About 1 TRX more: the first payment opens the address</td></tr>
+      <tr><th>USDT, to an address that holds USDT</th><td>About 7 TRX</td></tr>
+      <tr><th>USDT, to an address that holds none</th><td>About 13 TRX</td></tr>
+    </tbody>
+  </table>
+  <p>As soon as you type or paste the address, Send shows the fee for that recipient, in TRX, and warns you when this wallet doesn&rsquo;t hold enough TRX for it. If your address has staked energy or bandwidth (staked with TronLink, for instance), Biscuit uses it, and the fee drops to what it doesn&rsquo;t cover. Biscuit refuses a USDT send that would burn more than 100 TRX.</p>
+  <h2>Sending</h2>
+  <ul>
+    <li><b>Check the address.</b> Before you confirm, Biscuit tells you when the address was never used on Tron. That&rsquo;s normal for a new wallet, but it&rsquo;s also what a mistyped or wrong address looks like: USDT sent to a wrong address can&rsquo;t be recovered.</li>
+    <li>Biscuit checks the signed transaction against what you confirmed (recipient, amount, fee limit) before it leaves your computer. If anything differs, nothing is sent.</li>
+    <li>A payment that doesn&rsquo;t make it into a block within a minute or two expires. Biscuit then shows it as failed: nothing was sent, and you can send again.</li>
+  </ul>
+  <h2>Swaps</h2>
+  <p>You can swap to and from TRX and USDT on Tron in the <a href="exchange-swaps.html">Swap tab</a>. No exchange rated A by Trocador (never asks for ID) offers Tron, so for Tron, and only for Tron, Biscuit also offers exchanges rated B: they rarely ask for ID, but may before releasing a swap. Those offers are marked &ldquo;rated B&rdquo;. See <a href="exchange-ratings.html">the exchange ratings</a>. Exchanges set a minimum, often a few dollars.</p>
+  <h2>Nodes</h2>
+  <p>Biscuit reads your balance and sends through public Tron nodes: PublicNode and TronGrid. Your history comes from TronGrid&rsquo;s public API, because a node doesn&rsquo;t index it. They see your address, as an Electrum server does for Bitcoin. In <a href="tor.html">Tor mode</a> they are reached through Tor. To use your own node, set its HTTP API address (usually port 8090) in <b>Settings &rsaquo; Network &rsaquo; Tron</b>: Biscuit then uses it for the balance and sending, and still asks TronGrid for the history.</p>
+
+</body></html>

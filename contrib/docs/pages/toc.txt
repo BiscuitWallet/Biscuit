@@ -51,6 +51,8 @@ Ethereum, USDT and USDC
   eth-nodes|Nodes and history
 Solana
   solana|Solana
+Tron
+  tron|Tron
 Swaps
   swaps|Which swap?
   exchange-swaps|Exchange swaps
