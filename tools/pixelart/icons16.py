@@ -414,47 +414,6 @@ icon("tron", {"r": (235, 0, 41), "w": WHITE}, [
     "................",
 ])
 
-# Amounts shown: an open eye, white with a blue iris (14 px wide, like the
-# other status icons).
-icon("eye", {"w": WHITE, "b": BLUE, "d": (25, 70, 140)}, [
-    "................",
-    "................",
-    "................",
-    "................",
-    ".....kkkkkk.....",
-    "...kkwwwwwwkk...",
-    "..kwwwbbbbwwwk..",
-    ".kwwwbbddbbwwwk.",
-    ".kwwwbbddbbwwwk.",
-    "..kwwwbbbbwwwk..",
-    "...kkwwwwwwkk...",
-    ".....kkkkkk.....",
-    "................",
-    "................",
-    "................",
-    "................",
-])
-
-# Amounts hidden: the same eye closed, its lid white, lashes down.
-icon("eye_closed", {"w": WHITE}, [
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    ".....kkkkkk.....",
-    "...kkwwwwwwkk...",
-    "..kwwwwwwwwwwk..",
-    ".kkkkkkkkkkkkkk.",
-    "..k..k.kk.k..k..",
-    ".k..k..kk..k..k.",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-])
-
 # --- Settings pages -------------------------------------------------------------
 
 # Appearance: a painter's palette.

@@ -199,28 +199,19 @@ void MainWindow::initStatusBar() {
     m_statusUpdateAvailable->hide();
     this->statusBar()->addPermanentWidget(m_statusUpdateAvailable);
 
-    // Hide amounts: an eye next to the balance, also in View and with a
-    // shortcut. Remembered, the same as Settings › Display.
-    auto *eyeButton = new StatusBarButton(QIcon(), QString(), this);
+    // Hide amounts: in View, with a shortcut, and in Settings › Display
+    // (the same setting, remembered).
     auto *hideAction = ui->menuView->addAction("Hide amounts");
     ui->menuView->insertSeparator(hideAction);
     hideAction->setCheckable(true);
     hideAction->setShortcut(QKeySequence("Ctrl+Shift+H"));
-    auto showEye = [eyeButton, hideAction] {
-        const bool hidden = privacy::amountsHidden();
-        eyeButton->setIcon(PixelIcons::icon(hidden ? "eye_closed" : "eye"));
-        eyeButton->setToolTip(hidden ? QString("Amounts hidden: click to show them (%1)").arg(hideAction->shortcut().toString(QKeySequence::NativeText))
-                                     : QString("Hide amounts (%1)").arg(hideAction->shortcut().toString(QKeySequence::NativeText)));
-        const QSignalBlocker blocker(hideAction);
-        hideAction->setChecked(hidden);
-    };
-    connect(eyeButton, &StatusBarButton::clicked, this, [] { privacy::setAmountsHidden(!privacy::amountsHidden()); });
+    hideAction->setChecked(privacy::amountsHidden());
     connect(hideAction, &QAction::toggled, this, [](bool checked) { privacy::setAmountsHidden(checked); });
-    privacy::onChange(this, [this, showEye] {
-        showEye();
+    privacy::onChange(this, [this, hideAction] {
+        const QSignalBlocker blocker(hideAction);
+        hideAction->setChecked(privacy::amountsHidden());
         this->updateBalance();
     });
-    showEye();
 
     m_statusLabelBalance = new ClickableLabel(this);
     m_statusLabelBalance->setText("Balance: 0 XMR");
@@ -282,7 +273,6 @@ void MainWindow::initStatusBar() {
     m_statusBtnProxySettings = new StatusBarButton(PixelIcons::icon("tor_off"), "Proxy settings", this);
     connect(m_statusBtnProxySettings, &StatusBarButton::clicked, this, &MainWindow::menuProxySettingsClicked);
     this->statusBar()->addPermanentWidget(m_statusBtnProxySettings);
-    this->statusBar()->addPermanentWidget(eyeButton);   // right of Tor, last in the corner
     this->onProxySettingsChanged();
 
     m_statusBtnHwDevice = new StatusBarButton(this->hardwareDevicePairedIcon(), this->getHardwareDevice(), this);
